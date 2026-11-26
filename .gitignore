@@ -1,0 +1,7 @@
+.godot/
+*.uid
+*.import
+.DS_Store
+Thumbs.db
+releases/
+node_modules/
