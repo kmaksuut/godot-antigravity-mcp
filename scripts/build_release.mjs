@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Self-contained release packager for Godot Live MCP.
- * Produces a single unified Godot AssetLib & itch.io custom-import ZIP under ./releases/:
- *   godot-live-mcp-v3.1.0.zip -> unpacks cleanly to addons/godot_live_mcp/
- *   (includes the embedded zero-dependency Node.js MCP server inside server/godot-live-mcp.mjs!)
+ * Self-contained release packager for Godot Antigravity MCP.
+ * Produces a POSIX-clean Godot AssetLib & itch.io custom-import ZIP:
+ *   godot-antigravity-mcp-v3.2.0.zip -> unpacks cleanly to addons/godot_antigravity_mcp/
+ *   (includes the embedded zero-dependency Node.js MCP server inside server/godot-antigravity-mcp.mjs!)
  */
 
 import fs from "node:fs";
@@ -14,16 +14,19 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_DIR = path.resolve(__dirname, "..");
-const RELEASES_DIR = path.join(REPO_DIR, "releases");
-const ADDON_DIR = path.join(REPO_DIR, "addons", "godot_live_mcp");
+const SIBLING_PUBLISH_RELEASES = path.resolve(REPO_DIR, "..", "publish", "releases");
+const RELEASES_DIR = fs.existsSync(path.resolve(REPO_DIR, "..", "publish"))
+  ? SIBLING_PUBLISH_RELEASES
+  : path.join(REPO_DIR, "releases");
+const ADDON_DIR = path.join(REPO_DIR, "addons", "godot_antigravity_mcp");
 const PKG_PATH = path.join(ADDON_DIR, "server", "package.json");
 const PKG = JSON.parse(fs.readFileSync(PKG_PATH, "utf8"));
-const VERSION = PKG.version || "3.1.0";
+const VERSION = PKG.version || "3.2.0";
 
 if (!fs.existsSync(path.join(ADDON_DIR, "plugin.cfg"))) {
   throw new Error(`Addon not found at ${ADDON_DIR}`);
 }
-if (!fs.existsSync(path.join(ADDON_DIR, "server", "godot-live-mcp.mjs"))) {
+if (!fs.existsSync(path.join(ADDON_DIR, "server", "godot-antigravity-mcp.mjs"))) {
   throw new Error(`Embedded MCP server not found inside ${ADDON_DIR}/server/`);
 }
 
@@ -50,7 +53,7 @@ function scrubJunk(dir) {
 scrubJunk(ADDON_DIR);
 fs.mkdirSync(RELEASES_DIR, { recursive: true });
 
-const unifiedZip = path.join(RELEASES_DIR, `godot-live-mcp-v${VERSION}.zip`);
+const unifiedZip = path.join(RELEASES_DIR, `godot-antigravity-mcp-v${VERSION}.zip`);
 if (fs.existsSync(unifiedZip)) fs.unlinkSync(unifiedZip);
 
 if (process.platform === "win32") {

@@ -1,10 +1,10 @@
 * text=auto eol=lf
 
 # Godot Asset Library export-ignore rules:
-# Keeps Asset Library downloads clean (only addons/godot_live_mcp/)
+# Keeps Asset Library downloads clean (only addons/godot_antigravity_mcp/)
 /** export-ignore
 /addons !export-ignore
 /addons/** !export-ignore
-/addons/godot_live_mcp/** !export-ignore
+/addons/godot_antigravity_mcp/** !export-ignore
 *.uid export-ignore
 *.import export-ignore

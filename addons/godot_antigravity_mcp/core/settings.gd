@@ -2,8 +2,10 @@
 extends RefCounted
 
 ## Persistent bridge configuration stored in Godot EditorSettings + env var overrides.
+## Seamlessly migrates legacy `godot_live_mcp/` EditorSettings keys on read.
 
-const PREFIX := "godot_live_mcp/"
+const PREFIX := "godot_antigravity_mcp/"
+const LEGACY_PREFIX := "godot_live_mcp/"
 const DEFAULT_HOST := "127.0.0.1"
 const DEFAULT_WS_PORT := 6572
 const DEFAULT_HTTP_PORT := 6571
@@ -85,6 +87,16 @@ func _write_setting(es: EditorSettings, key: String, val: Variant) -> void:
 		es.set_setting(full, val)
 
 
+func _read_setting_raw(es: EditorSettings, key: String) -> Dictionary:
+	if es == null:
+		return {"found": false, "value": null}
+	if es.has_setting(PREFIX + key):
+		return {"found": true, "value": es.get_setting(PREFIX + key)}
+	if es.has_setting(LEGACY_PREFIX + key):
+		return {"found": true, "value": es.get_setting(LEGACY_PREFIX + key)}
+	return {"found": false, "value": null}
+
+
 func _read_int(es: EditorSettings, key: String, default_val: int, env_key: String) -> int:
 	if not env_key.is_empty():
 		var env_v := OS.get_environment(env_key).strip_edges()
@@ -92,9 +104,9 @@ func _read_int(es: EditorSettings, key: String, default_val: int, env_key: Strin
 			var parsed := int(env_v)
 			if parsed > 0 and parsed < 65536:
 				return parsed
-	if es != null and es.has_setting(PREFIX + key):
-		var v: Variant = es.get_setting(PREFIX + key)
-		var iv := int(v)
+	var raw := _read_setting_raw(es, key)
+	if bool(raw["found"]):
+		var iv := int(raw["value"])
 		if iv > 0 and iv < 65536:
 			return iv
 	return default_val
@@ -107,8 +119,9 @@ func _read_bool(es: EditorSettings, key: String, default_val: bool, env_key: Str
 			return true
 		if env_v in ["0", "false", "no", "off"]:
 			return false
-	if es != null and es.has_setting(PREFIX + key):
-		return bool(es.get_setting(PREFIX + key))
+	var raw := _read_setting_raw(es, key)
+	if bool(raw["found"]):
+		return bool(raw["value"])
 	return default_val
 
 
@@ -117,6 +130,7 @@ func _read_string(es: EditorSettings, key: String, default_val: String, env_key:
 		var env_v := OS.get_environment(env_key).strip_edges()
 		if not env_v.is_empty():
 			return env_v
-	if es != null and es.has_setting(PREFIX + key):
-		return String(es.get_setting(PREFIX + key))
+	var raw := _read_setting_raw(es, key)
+	if bool(raw["found"]):
+		return String(raw["value"])
 	return default_val

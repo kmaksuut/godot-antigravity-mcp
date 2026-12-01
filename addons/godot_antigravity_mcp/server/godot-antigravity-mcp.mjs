@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /**
- * Godot Live MCP Server v3.1.0 — Antigravity Edition (Zero external dependencies, Node.js 18+)
+ * Godot Antigravity MCP Server v3.2.0 (Zero external dependencies, Node.js 18+)
  * - Persistent bidirectional WebSocket JSON-RPC 2.0 client (with automatic hardened HTTP fallback)
  * - Real-time Editor & Runtime push event cache + race-free wait_for subscriptions
+ * - Smart MCP Brain: Whole-project health X-ray (godot_project_diagnose), GDScript symbol outline,
+ *   and automatic Error-to-Memory fix recall from local Knowledge Base
  * - Direct Android ADB Debugger & Live Mobile Testing (USB phones + Android Studio AVD emulators)
  * - Clean Android/Desktop exports (auto-strips editor bridge autoloads & cleans Windows Gradle daemon)
- * - 48 MCP Tools, 4 MCP Resources, 4 MCP Prompts, and native inline MCP image blocks
+ * - 49 MCP Tools, 5 MCP Resources, 4 MCP Prompts, and native inline MCP image blocks
  * - Cross-platform Windows / macOS / Linux Godot & Android SDK auto-detection
  */
 
@@ -19,15 +21,17 @@ import readline from "node:readline";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const SERVER_VERSION = "3.1.0";
-const SERVER_NAME = process.env.GODOT_MCP_SERVER_NAME || "godot-live-mcp";
+const SERVER_VERSION = "3.2.0";
+const SERVER_NAME = process.env.GODOT_MCP_SERVER_NAME || "godot-antigravity-mcp";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PLUGIN_ROOT = path.resolve(__dirname, "..");
 
 function resolveBundledAddonDir() {
   const candidates = [
-    PLUGIN_ROOT, // when running from addons/godot_live_mcp/server/godot-live-mcp.mjs
+    PLUGIN_ROOT, // when running from addons/godot_antigravity_mcp/server/godot-antigravity-mcp.mjs
+    path.join(PLUGIN_ROOT, "godot_addon", "godot_antigravity_mcp"),
+    path.join(PLUGIN_ROOT, "addons", "godot_antigravity_mcp"),
     path.join(PLUGIN_ROOT, "addons", "godot_live_mcp"),
   ];
   return candidates.find((p) => fs.existsSync(path.join(p, "plugin.cfg"))) || candidates[0];
@@ -44,15 +48,20 @@ const BRIDGE_TIMEOUT_MS = Number.parseInt(process.env.GODOT_BRIDGE_TIMEOUT_MS ||
 
 function getDefaultMemoryDir() {
   if (process.env.GODOT_MEMORY_DIR) return process.env.GODOT_MEMORY_DIR;
+  let baseDir;
   if (process.platform === "win32") {
-    const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-    return path.join(localAppData, "godot-live-mcp");
+    baseDir = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  } else if (process.platform === "darwin") {
+    baseDir = path.join(os.homedir(), "Library", "Application Support");
+  } else {
+    baseDir = process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share");
   }
-  if (process.platform === "darwin") {
-    return path.join(os.homedir(), "Library", "Application Support", "godot-live-mcp");
+  const preferred = path.join(baseDir, "godot-antigravity-mcp");
+  const legacy = path.join(baseDir, "godot-live-mcp");
+  if (!fs.existsSync(path.join(preferred, "knowledge_base.json")) && fs.existsSync(path.join(legacy, "knowledge_base.json"))) {
+    return legacy;
   }
-  const xdg = process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share");
-  return path.join(xdg, "godot-live-mcp");
+  return preferred;
 }
 
 const DEFAULT_MEMORY_DIR = getDefaultMemoryDir();
@@ -499,7 +508,7 @@ function httpFallbackRequest(httpMethod, route, body = null, timeoutMs = BRIDGE_
       resolve({
         reachable: false,
         error: err.message,
-        hint: `Godot Editor bridge is not reachable on ws://${BRIDGE_HOST}:${BRIDGE_WS_PORT}. Open your Godot 4 project and enable Godot Live MCP in Project Settings -> Plugins.`,
+        hint: `Godot Editor bridge is not reachable on ws://${BRIDGE_HOST}:${BRIDGE_WS_PORT}. Open your Godot 4 project and enable Godot Antigravity MCP in Project Settings -> Plugins.`,
       });
     });
     if (payload) req.write(payload);
@@ -520,7 +529,7 @@ async function bridgeCall(rpcMethod, params = {}, legacyHttp = null, timeoutMs =
   return {
     reachable: false,
     error: `WebSocket bridge not connected at ws://${BRIDGE_HOST}:${BRIDGE_WS_PORT}`,
-    hint: "Open Godot 4 Editor with Godot Live MCP v3.1 enabled.",
+    hint: "Open Godot 4 Editor with Godot Antigravity MCP v3.2 enabled.",
   };
 }
 
@@ -906,12 +915,12 @@ async function runGodotExport({ consoleBin, projectPath, flag, preset, outputPat
     if (cleanExport && fs.existsSync(projectFile)) {
       originalProjectGodot = fs.readFileSync(projectFile, "utf8");
       const cleanedLines = originalProjectGodot.split(/\r?\n/).filter((line) => {
-        if (/^\s*GodotLiveMCPRuntime\s*=/.test(line)) return false;
+        if (/^\s*(GodotAntigravityRuntime|GodotLiveMCPRuntime)\s*=/.test(line)) return false;
         return true;
       }).map((line) => {
         if (/^\s*enabled\s*=\s*PackedStringArray\(/.test(line)) {
           const cleaned = line
-            .replace(/"res:\/\/addons\/godot_live_mcp\/plugin\.cfg"\s*,?\s*/g, "")
+            .replace(/"res:\/\/addons\/(godot_antigravity_mcp|godot_live_mcp)\/plugin\.cfg"\s*,?\s*/g, "")
             .replace(/,\s*\)/g, ")");
           return cleaned;
         }
@@ -968,6 +977,7 @@ function getKnownGodotProjects() {
         exists: fs.existsSync(projPath),
         has_project_godot: fs.existsSync(path.join(projPath, "project.godot")),
         has_bridge_addon:
+          fs.existsSync(path.join(projPath, "addons", "godot_antigravity_mcp", "plugin.cfg")) ||
           fs.existsSync(path.join(projPath, "addons", "godot_live_mcp", "plugin.cfg")),
       });
     }
@@ -1033,7 +1043,7 @@ function renderKnowledgeBaseMarkdown(entries) {
     preference: "User Preferences",
     project_insight: "Cross-Project Insights",
   };
-  const lines = ["# Godot Live MCP Personal Knowledge Base", "", `> Automatically maintained locally. Total entries: **${entries.length}**`, ""];
+  const lines = ["# Godot Antigravity MCP Personal Knowledge Base", "", `> Automatically maintained locally. Total entries: **${entries.length}**`, ""];
   const grouped = new Map();
   for (const e of entries) {
     const cat = e.category || "pattern";
@@ -1121,13 +1131,21 @@ function enableAddonInProjectGodot(projectPath, folderName = DEFAULT_ADDON_FOLDE
   }
   if (enabledLineIdx === -1) {
     lines.splice(sectionIdx + 1, 0, `enabled=PackedStringArray(${pluginEntry})`);
-  } else if (!lines[enabledLineIdx].includes(cfgResPath)) {
-    const m = lines[enabledLineIdx].match(/^enabled=PackedStringArray\((.*)\)$/);
-    if (m) {
-      const inner = m[1].trim();
-      lines[enabledLineIdx] = inner ? `enabled=PackedStringArray(${inner}, ${pluginEntry})` : `enabled=PackedStringArray(${pluginEntry})`;
-    } else {
-      lines[enabledLineIdx] = `enabled=PackedStringArray(${pluginEntry})`;
+  } else {
+    // Clean legacy bridge plugin entries if upgrading to godot_antigravity_mcp
+    if (folderName === "godot_antigravity_mcp") {
+      lines[enabledLineIdx] = lines[enabledLineIdx]
+        .replace(/"res:\/\/addons\/(godot_live_mcp)\/plugin\.cfg"\s*,?\s*/g, "")
+        .replace(/,\s*\)/g, ")");
+    }
+    if (!lines[enabledLineIdx].includes(cfgResPath)) {
+      const m = lines[enabledLineIdx].match(/^enabled=PackedStringArray\((.*)\)$/);
+      if (m) {
+        const inner = m[1].trim();
+        lines[enabledLineIdx] = inner ? `enabled=PackedStringArray(${inner}, ${pluginEntry})` : `enabled=PackedStringArray(${pluginEntry})`;
+      } else {
+        lines[enabledLineIdx] = `enabled=PackedStringArray(${pluginEntry})`;
+      }
     }
   }
   fs.writeFileSync(projectFile, lines.join("\n"), "utf8");
@@ -1165,19 +1183,285 @@ function listProjectFilesRecursive(rootDir, currentDir = rootDir, results = [], 
 }
 
 // ============================================================================
-// MCP Tool Definitions (48 Tools)
+// MCP Brain: Error-to-Memory Matcher, GDScript Outline & Project X-Ray
+// ============================================================================
+
+const MATCH_STOPWORDS = new Set([
+  "error", "warning", "script", "line", "file", "godot", "node", "failed", "cannot", "invalid",
+  "null", "value", "type", "from", "with", "that", "this", "have", "been", "when", "does", "exist",
+  "found", "expected", "unexpected", "return", "function", "method", "property", "resource", "scene",
+  "path", "true", "false", "string", "object", "array", "dictionary", "int", "float", "void",
+]);
+
+function matchKnownSolutions(errorTexts, maxResults = 3) {
+  const raw = Array.isArray(errorTexts) ? errorTexts.filter(Boolean).join(" ") : String(errorTexts || "");
+  if (!raw.trim()) return [];
+  const kb = loadKnowledgeBase();
+  if (!kb.entries.length) return [];
+
+  const tokens = [...new Set(
+    raw.toLowerCase().match(/[a-z][a-z0-9_]{2,}/g) || []
+  )].filter((t) => !MATCH_STOPWORDS.has(t));
+  if (!tokens.length) return [];
+
+  const scored = [];
+  for (const entry of kb.entries) {
+    const titleHay = String(entry.title || "").toLowerCase();
+    const tagHay = (entry.tags || []).join(" ").toLowerCase();
+    const bodyHay = `${entry.context || ""} ${entry.rule_or_solution || ""} ${entry.code_example || ""}`.toLowerCase();
+    let score = 0;
+    const matchedTokens = [];
+    for (const tok of tokens) {
+      let hit = false;
+      if (titleHay.includes(tok)) { score += 4; hit = true; }
+      if (tagHay.includes(tok)) { score += 3; hit = true; }
+      if (bodyHay.includes(tok)) { score += 1; hit = true; }
+      if (hit) matchedTokens.push(tok);
+    }
+    if (score >= 4) {
+      if (entry.severity === "critical") score += 2;
+      else if (entry.severity === "high") score += 1;
+      scored.push({
+        id: entry.id,
+        title: entry.title,
+        category: entry.category,
+        severity: entry.severity || "info",
+        rule_or_solution: entry.rule_or_solution,
+        matched_keywords: matchedTokens.slice(0, 6),
+        score,
+      });
+    }
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, maxResults);
+}
+
+function parseGdscriptOutline(content, resPath = "") {
+  const lines = String(content || "").split(/\r?\n/);
+  const outline = {
+    path: resPath,
+    line_count: lines.length,
+    is_tool: false,
+    class_name: null,
+    extends: null,
+    signals: [],
+    enums: [],
+    consts: [],
+    exports: [],
+    onreadys: [],
+    functions: [],
+    dependencies: [],
+  };
+  const depSet = new Set();
+
+  for (let i = 0; i < lines.length; i++) {
+    const lineNo = i + 1;
+    const trimmed = lines[i].trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+
+    if (trimmed === "@tool") { outline.is_tool = true; continue; }
+    let m;
+    if ((m = trimmed.match(/^class_name\s+([A-Za-z_][A-Za-z0-9_]*)/))) { outline.class_name = m[1]; continue; }
+    if ((m = trimmed.match(/^extends\s+([^\s#]+)/))) { outline.extends = m[1]; continue; }
+    if ((m = trimmed.match(/^signal\s+([A-Za-z_][A-Za-z0-9_]*)(\([^)]*\))?/))) {
+      outline.signals.push({ name: m[1], params: m[2] || "()", line: lineNo });
+      continue;
+    }
+    if ((m = trimmed.match(/^enum\s+([A-Za-z_][A-Za-z0-9_]*)?/))) {
+      outline.enums.push({ name: m[1] || "(anonymous)", line: lineNo });
+      continue;
+    }
+    if ((m = trimmed.match(/^const\s+([A-Za-z_][A-Za-z0-9_]*)/))) {
+      outline.consts.push({ name: m[1], line: lineNo });
+    }
+    if (trimmed.startsWith("@export")) {
+      const vm = trimmed.match(/\bvar\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*([^=#\s]+))?/);
+      if (vm) outline.exports.push({ name: vm[1], type: vm[2] || "Variant", line: lineNo });
+    }
+    if (trimmed.startsWith("@onready")) {
+      const vm = trimmed.match(/\bvar\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*([^=#\s]+))?/);
+      if (vm) outline.onreadys.push({ name: vm[1], type: vm[2] || "Variant", line: lineNo });
+    }
+    if ((m = trimmed.match(/^(static\s+)?func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)(?:\s*->\s*([^:\s#]+))?/))) {
+      outline.functions.push({
+        name: m[2],
+        static: Boolean(m[1]),
+        args: m[3].trim(),
+        return_type: m[4] || "Variant",
+        line: lineNo,
+      });
+    }
+    const depMatches = trimmed.matchAll(/\b(?:preload|load)\s*\(\s*["'](res:\/\/[^"']+)["']\s*\)/g);
+    for (const dm of depMatches) depSet.add(dm[1]);
+  }
+  outline.dependencies = [...depSet];
+  return outline;
+}
+
+async function diagnoseGodotProject(projectPath) {
+  const projFile = path.join(projectPath, "project.godot");
+  if (!fs.existsSync(projFile)) throw new Error(`project.godot not found in ${projectPath}`);
+
+  const rawProj = fs.readFileSync(projFile, "utf8");
+  const lines = rawProj.split(/\r?\n/);
+  let section = "";
+  let projectName = "";
+  let mainScene = "";
+  let features = "";
+  const autoloads = [];
+  const enabledPlugins = [];
+  const issues = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (!t || t.startsWith(";")) continue;
+    const sec = t.match(/^\[(.+)\]$/);
+    if (sec) { section = sec[1]; continue; }
+    if (section === "application") {
+      const nm = t.match(/^config\/name="([^"]+)"/);
+      if (nm) projectName = nm[1];
+      const ms = t.match(/^run\/main_scene="([^"]+)"/);
+      if (ms) mainScene = ms[1];
+      const ft = t.match(/^config\/features=(.+)$/);
+      if (ft) features = ft[1];
+    } else if (section === "autoload") {
+      const am = t.match(/^([A-Za-z0-9_]+)="\*?([^"]+)"/);
+      if (am) {
+        autoloads.push({ name: am[1], path: am[2] });
+        if (am[1] === "GodotLiveMCPRuntime") {
+          issues.push({ severity: "warning", category: "legacy_bridge", file: "project.godot", line: i + 1, message: "Legacy GodotLiveMCPRuntime autoload found; upgrade addon to Godot Antigravity MCP." });
+        }
+        if (am[2].startsWith("res://")) {
+          const absTarget = path.join(projectPath, am[2].slice(6));
+          if (!fs.existsSync(absTarget)) {
+            issues.push({ severity: "error", category: "broken_reference", file: "project.godot", line: i + 1, message: `Autoload '${am[1]}' points to missing file: ${am[2]}` });
+          }
+        }
+      }
+    } else if (section === "editor_plugins") {
+      const pm = t.match(/^enabled=PackedStringArray\((.*)\)$/);
+      if (pm) {
+        for (const m of pm[1].matchAll(/"([^"]+)"/g)) {
+          enabledPlugins.push(m[1]);
+          if (m[1].startsWith("res://")) {
+            const absP = path.join(projectPath, m[1].slice(6));
+            if (!fs.existsSync(absP)) {
+              issues.push({ severity: "error", category: "broken_reference", file: "project.godot", line: i + 1, message: `Enabled plugin missing on disk: ${m[1]}` });
+            }
+          }
+          if (m[1].includes("godot_live_mcp")) {
+            issues.push({ severity: "info", category: "legacy_bridge", file: "project.godot", line: i + 1, message: `Legacy bridge plugin path enabled (${m[1]}). Upgrade to addons/godot_antigravity_mcp.` });
+          }
+        }
+      }
+    }
+  }
+
+  if (mainScene && mainScene.startsWith("res://") && !fs.existsSync(path.join(projectPath, mainScene.slice(6)))) {
+    issues.push({ severity: "error", category: "broken_reference", file: "project.godot", line: 1, message: `Main scene missing on disk: ${mainScene}` });
+  }
+
+  // Scan GDScript files (excluding our own addon folder) for Godot 3 APIs & broken preload/load res:// paths
+  const allFiles = listProjectFilesRecursive(projectPath);
+  const gdFiles = allFiles.filter((f) => f.endsWith(".gd") && !f.startsWith("res://addons/godot_antigravity_mcp/")).slice(0, 350);
+  const tscnFiles = allFiles.filter((f) => f.endsWith(".tscn"));
+
+  const godot3Checks = [
+    { re: /^\s*export\s+var\b/, msg: "Godot 3 syntax 'export var' — use '@export var' in Godot 4." },
+    { re: /^\s*onready\s+var\b/, msg: "Godot 3 syntax 'onready var' — use '@onready var' in Godot 4." },
+    { re: /\bKinematicBody(2D|3D)\b/, msg: "Godot 3 class 'KinematicBody' — use 'CharacterBody2D/3D' in Godot 4." },
+    { re: /\bextends\s+Spatial\b/, msg: "Godot 3 class 'Spatial' — use 'Node3D' in Godot 4." },
+    { re: /\bget_editor_interface\s*\(/, msg: "Godot 3 API 'get_editor_interface()' — use 'EditorInterface' singleton in Godot 4." },
+    { re: /\.instance\s*\(\s*\)/, msg: "Godot 3 method '.instance()' — use '.instantiate()' in Godot 4." },
+    { re: /\byield\s*\(/, msg: "Godot 3 keyword 'yield()' — use 'await' in Godot 4." },
+  ];
+
+  for (const resPath of gdFiles) {
+    const abs = path.join(projectPath, resPath.slice(6));
+    let txt = "";
+    try { txt = fs.readFileSync(abs, "utf8"); } catch { continue; }
+    const gLines = txt.split(/\r?\n/);
+    for (let i = 0; i < gLines.length; i++) {
+      const l = gLines[i];
+      const trimmed = l.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      for (const chk of godot3Checks) {
+        if (chk.re.test(l)) {
+          issues.push({ severity: "error", category: "godot3_api", file: resPath, line: i + 1, message: chk.msg });
+        }
+      }
+      for (const dm of trimmed.matchAll(/\b(?:preload|load)\s*\(\s*["'](res:\/\/[^"']+)["']\s*\)/g)) {
+        const depRes = dm[1];
+        if (!fs.existsSync(path.join(projectPath, depRes.slice(6)))) {
+          issues.push({ severity: "error", category: "broken_reference", file: resPath, line: i + 1, message: `Missing referenced resource: ${depRes}` });
+        }
+      }
+    }
+  }
+
+  const androidTools = await resolveAndroidTools();
+  const androidPresets = parseAndroidPresetsFromDisk(projectPath);
+  const errorCount = issues.filter((x) => x.severity === "error").length;
+  const warnCount = issues.filter((x) => x.severity === "warning").length;
+  const healthScore = Math.max(0, 100 - errorCount * 15 - warnCount * 5);
+
+  const issueSummaryText = issues.map((x) => `${x.category} ${x.message}`).join(" ");
+  const suggestedFixes = matchKnownSolutions(issueSummaryText, 4);
+
+  return {
+    ok: true,
+    project_name: projectName || path.basename(projectPath),
+    project_path: projectPath,
+    health_score: healthScore,
+    summary: {
+      total_files: allFiles.length,
+      scripts_scanned: gdFiles.length,
+      scenes_count: tscnFiles.length,
+      autoloads_count: autoloads.length,
+      enabled_plugins: enabledPlugins,
+      main_scene: mainScene || "(not set)",
+      features,
+      errors: errorCount,
+      warnings: warnCount,
+      bridge_connected: bridgeClient.connected,
+      live_bridge_errors: bridgeClient.liveState?.health?.error_count ?? 0,
+    },
+    autoloads,
+    android: {
+      adb_ready: Boolean(androidTools.adbBin),
+      presets_count: androidPresets.length,
+      presets: androidPresets,
+    },
+    issues: issues.slice(0, 80),
+    suggested_known_fixes: suggestedFixes,
+  };
+}
+
+// ============================================================================
+// MCP Tool Definitions (49 Tools)
 // ============================================================================
 
 const TOOLS = [
-  // --- Core & CLI (9) ---
+  // --- Core, Diagnostics & CLI (10) ---
   {
     name: "godot_status",
     description: "Check Godot 4 binaries, live WebSocket bridge status & latency, Android SDK/ADB availability, cached live Editor state, known projects, and personal memory stats.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
+    name: "godot_project_diagnose",
+    description: "Run an instant whole-project architectural X-ray & health check: audits project.godot, autoloads, plugins, broken res:// references, Godot 3 legacy API leaks, Android export readiness, and automatically suggests matching fixes from local memory.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project_path: { type: "string", description: "Optional Godot project path (auto-uses the open Editor project if omitted)." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "godot_create_project",
-    description: "Create a new Godot 4 project with project.godot, optional main.tscn, and optional v3.1 WebSocket Bridge addon.",
+    description: "Create a new Godot 4 project with project.godot, optional main.tscn, and optional v3.2 Godot Antigravity MCP addon.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1193,7 +1477,7 @@ const TOOLS = [
   },
   {
     name: "godot_install_editor_addon",
-    description: "Install or upgrade the bundled v3.1 Godot Live MCP EditorPlugin into a Godot 4 project and enable it in project.godot.",
+    description: "Install or upgrade the bundled v3.2 Godot Antigravity MCP EditorPlugin into a Godot 4 project, migrating legacy bridge entries cleanly in project.godot.",
     inputSchema: {
       type: "object",
       properties: { project_path: { type: "string" } },
@@ -1499,12 +1783,13 @@ const TOOLS = [
   },
   {
     name: "godot_editor_script",
-    description: "Control Godot's ScriptEditor: open script at line/column, list open/unsaved scripts, save all, reload open files, or manage breakpoints.",
+    description: "Control Godot's ScriptEditor or analyze GDScript structure: open script at line/column, list open/unsaved scripts, save all, reload open files, manage breakpoints, or extract a compact symbol/dependency outline (action: 'outline').",
     inputSchema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["open", "list_open", "save_all", "reload_open", "breakpoints"] },
+        action: { type: "string", enum: ["open", "list_open", "save_all", "reload_open", "breakpoints", "outline"] },
         path: { type: "string" },
+        project_path: { type: "string", description: "Optional project path for action='outline' when Editor is not open." },
         line: { type: "number" },
         column: { type: "number" },
         breakpoint_action: { type: "string", enum: ["list", "add", "remove"] },
@@ -1662,7 +1947,7 @@ const TOOLS = [
   },
   {
     name: "godot_editor_custom_tool",
-    description: "List or invoke project-specific custom MCP tools registered from GDScript via Godot Live MCP's Extension API.",
+    description: "List or invoke project-specific custom MCP tools registered from GDScript via Godot Antigravity MCP's Extension API.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1951,6 +2236,12 @@ const RESOURCES = [
     description: "Live FPS, memory, draw calls, and node counts from the active desktop playtest session.",
     mimeType: "application/json",
   },
+  {
+    uri: "godot://project/snapshot",
+    name: "Unified Project & Knowledge Snapshot",
+    description: "Single-read brain digest combining live Editor state, Android SDK readiness, recent events, and critical local Knowledge Base rules.",
+    mimeType: "application/json",
+  },
 ];
 
 const PROMPTS = [
@@ -1965,6 +2256,25 @@ async function readResource(uri) {
   if (uri === "godot://editor/events") return { latest_seq: bridgeClient.liveState.last_event_seq, events: bridgeClient.getEvents(0, "", 60) };
   if (uri === "godot://editor/scene_tree") return await bridgeCall("scene.tree", { max_depth: 8, max_nodes: 400 }, ["GET", "/scene/tree"]);
   if (uri === "godot://runtime/performance") return await bridgeCall("runtime.performance", {});
+  if (uri === "godot://project/snapshot") {
+    const [androidTools, kb, reg] = await Promise.all([resolveAndroidTools(), Promise.resolve(loadKnowledgeBase()), Promise.resolve(loadProjectRegistry())]);
+    const criticalRules = kb.entries
+      .filter((e) => e.severity === "critical" || e.severity === "high" || e.category === "preference")
+      .slice(0, 12)
+      .map((e) => ({ id: e.id, category: e.category, severity: e.severity, title: e.title, rule_or_solution: e.rule_or_solution }));
+    const activeProj = resolveProjectPath({});
+    const activeProfile = activeProj ? reg.projects[normalizeProjectKey(activeProj)] || null : null;
+    return {
+      server_version: SERVER_VERSION,
+      ws_connected: bridgeClient.connected,
+      ws_rtt_ms: bridgeClient.lastRttMs,
+      live_state: bridgeClient.liveState,
+      recent_events: bridgeClient.getEvents(0, "", 20),
+      android_ready: Boolean(androidTools.adbBin),
+      active_project_profile: activeProfile,
+      critical_knowledge_rules: criticalRules,
+    };
+  }
   throw new Error(`Unknown resource URI: ${uri}`);
 }
 
@@ -2014,6 +2324,12 @@ async function executeTool(name, args = {}) {
           templates: templateFiles.length,
         },
       };
+    }
+
+    case "godot_project_diagnose": {
+      const projectPath = resolveProjectPath(args);
+      if (!projectPath) throw new Error("Provide project_path or open a project in Godot Editor.");
+      return await diagnoseGodotProject(projectPath);
     }
 
     case "godot_create_project": {
@@ -2082,7 +2398,8 @@ async function executeTool(name, args = {}) {
       if (args.scene) cliArgs.push(String(args.scene));
       const res = await execAsync(consoleBin, cliArgs, Math.max(1000, Number(args.timeout_seconds ?? 15) * 1000));
       const diagnostics = parseGodotDiagnostics(res.stdout, res.stderr);
-      return { ok: res.status === 0, exit_code: res.status, signal: res.signal, timed_out: res.timedOut, errors: diagnostics.errors, warnings: diagnostics.warnings, stdout: res.stdout, stderr: res.stderr };
+      const suggestedFixes = diagnostics.errors.length ? matchKnownSolutions(diagnostics.errors, 3) : [];
+      return { ok: res.status === 0, exit_code: res.status, signal: res.signal, timed_out: res.timedOut, errors: diagnostics.errors, warnings: diagnostics.warnings, suggested_known_fixes: suggestedFixes, stdout: res.stdout, stderr: res.stderr };
     }
 
     case "godot_validate_script": {
@@ -2092,7 +2409,10 @@ async function executeTool(name, args = {}) {
       if (!projectPath) throw new Error("Provide project_path or open the project in Godot Editor.");
       const res = await execAsync(consoleBin, ["--headless", "--path", projectPath, "--check-only", "--script", String(args.script_path || "")], 20000);
       const diagnostics = parseGodotDiagnostics(res.stdout, res.stderr);
-      return { valid: res.status === 0, exit_code: res.status, errors: diagnostics.errors, warnings: diagnostics.warnings, stdout: res.stdout, stderr: res.stderr };
+      const suggestedFixes = (diagnostics.errors.length || diagnostics.warnings.length)
+        ? matchKnownSolutions([...diagnostics.errors, ...diagnostics.warnings], 3)
+        : [];
+      return { valid: res.status === 0, exit_code: res.status, errors: diagnostics.errors, warnings: diagnostics.warnings, suggested_known_fixes: suggestedFixes, stdout: res.stdout, stderr: res.stderr };
     }
 
     case "godot_read_logs": {
@@ -2112,7 +2432,8 @@ async function executeTool(name, args = {}) {
       const allLines = fs.readFileSync(latest.full, "utf8").split(/\r?\n/);
       const tailText = allLines.slice(-Math.max(10, Number(args.tail_lines ?? 120))).join("\n");
       const diagnostics = parseGodotDiagnostics(tailText, "");
-      return { ok: true, log_file: latest.full, total_lines: allLines.length, errors: diagnostics.errors, warnings: diagnostics.warnings, content: tailText };
+      const suggestedFixes = diagnostics.errors.length ? matchKnownSolutions(diagnostics.errors, 3) : [];
+      return { ok: true, log_file: latest.full, total_lines: allLines.length, errors: diagnostics.errors, warnings: diagnostics.warnings, suggested_known_fixes: suggestedFixes, content: tailText };
     }
 
     case "godot_export_project": {
@@ -2211,6 +2532,23 @@ async function executeTool(name, args = {}) {
       if (act === "save_all") return await bridgeCall("script.save_all", {}, ["POST", "/script/save_all"]);
       if (act === "reload_open") return await bridgeCall("script.reload_open", {}, ["POST", "/script/reload"]);
       if (act === "breakpoints") return await bridgeCall("script.breakpoints", { action: args.breakpoint_action || "list", path: args.path || "", line: args.line ?? 0 }, ["POST", "/script/breakpoints"]);
+      if (act === "outline") {
+        let targetPath = String(args.path || "").trim();
+        const projPath = resolveProjectPath(args);
+        if (!targetPath) {
+          const openRes = await bridgeCall("script.list_open", {}, ["GET", "/script/list"]);
+          targetPath = String(openRes?.data?.current_script || "");
+        }
+        if (!targetPath) throw new Error("Provide 'path' (res://... or absolute) or open a script in Godot ScriptEditor.");
+        let absPath = targetPath;
+        if (targetPath.startsWith("res://")) {
+          if (!projPath) throw new Error("Provide project_path or open the project in Godot Editor to resolve res:// path.");
+          absPath = path.join(projPath, targetPath.slice(6));
+        }
+        if (!fs.existsSync(absPath)) throw new Error(`Script file not found: ${absPath}`);
+        const content = fs.readFileSync(absPath, "utf8");
+        return { ok: true, ...parseGdscriptOutline(content, targetPath) };
+      }
       throw new Error(`Unsupported script action: ${act}`);
     }
     case "godot_editor_resource": {
@@ -2441,12 +2779,15 @@ async function executeTool(name, args = {}) {
       const res = await execAsync(tools.adbBin, cliArgs, 10000);
       const parsed = parseAndroidLogcat(res.stdout);
       const rawLines = res.stdout.split(/\r?\n/).filter(Boolean);
+      const crashCorpus = [...parsed.godot_errors, ...parsed.java_exceptions, ...parsed.native_crashes, ...parsed.anrs];
+      const suggestedFixes = crashCorpus.length ? matchKnownSolutions(crashCorpus, 3) : [];
       return {
         ok: res.status === 0,
         serial,
         package_name: pkgName || null,
         scoped_pid: pid || null,
         ...parsed,
+        suggested_known_fixes: suggestedFixes,
         raw_tail: rawLines.slice(-tailN).join("\n"),
       };
     }
@@ -2875,3 +3216,4 @@ async function handleLine(line) {
     sendError(id, -32603, err.message || "Internal error");
   }
 }
+

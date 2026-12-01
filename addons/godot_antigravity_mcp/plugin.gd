@@ -1,13 +1,14 @@
 @tool
 extends EditorPlugin
 
-## Godot Live MCP v3.1.0 (Antigravity Edition)
+## Godot Antigravity MCP v3.2.0
 ## Real-time bidirectional WebSocket JSON-RPC 2.0 + Push Events + Runtime Playtest Bridge
-## + Optional Hardened HTTP Legacy Fallback + GDScript Custom Tool Extension API.
+## + Direct Android ADB Integration + Directory Hub + GDScript Custom Tool Extension API.
 
-const BRIDGE_VERSION := "3.1.0"
-const BRAND_NAME := "Godot Live MCP v3.1.0"
-const RUNTIME_AUTOLOAD_NAME := "GodotLiveMCPRuntime"
+const BRIDGE_VERSION := "3.2.0"
+const BRAND_NAME := "Godot Antigravity MCP"
+const RUNTIME_AUTOLOAD_NAME := "GodotAntigravityRuntime"
+const LEGACY_RUNTIME_AUTOLOAD_NAME := "GodotLiveMCPRuntime"
 const HEARTBEAT_TTL_MS := 14000
 const MAX_UI_LOG := 80
 
@@ -60,6 +61,7 @@ var _ui_log: Array[Dictionary] = []
 var _last_badge_sync_ms: int = 0
 var _antigravity_info: Dictionary = {}
 var _android_info: Dictionary = {}
+var _directories_cache: Array[Dictionary] = []
 
 
 ## --- Public GDScript Extension API ---
@@ -138,11 +140,13 @@ func _enter_tree() -> void:
 
 	_antigravity_info = AntigravitySetup.detect_antigravity_install()
 	_android_info = AndroidHandler.get_android_editor_info().get("data", {})
+	_directories_cache = AntigravitySetup.get_mcp_directories(_get_addon_dir(), _android_info)
 
 	_badge = StatusBadgeScript.new()
-	_badge.configure(_i18n, BRAND_NAME, _get_addon_dir())
+	_badge.configure(_i18n, BRAND_NAME, BRIDGE_VERSION, _get_addon_dir())
 	_badge.restart_requested.connect(_on_restart_requested)
 	_badge.clear_errors_requested.connect(_on_clear_errors_requested)
+	_badge.clear_log_requested.connect(_on_clear_log_requested)
 	_badge.rescan_requested.connect(_on_rescan_requested)
 	_badge.push_context_requested.connect(_on_push_context_requested)
 	_badge.settings_changed.connect(_on_settings_changed)
@@ -150,6 +154,7 @@ func _enter_tree() -> void:
 	_badge.clear_token_requested.connect(_on_clear_token)
 	_badge.setup_antigravity_requested.connect(_on_setup_antigravity_requested)
 	_badge.launch_antigravity_requested.connect(_on_launch_antigravity_requested)
+	_badge.open_directory_requested.connect(_on_open_directory_requested)
 	add_control_to_container(CONTAINER_TOOLBAR, _badge)
 
 	_start_servers()
@@ -186,10 +191,15 @@ func _get_addon_dir() -> String:
 	var scr: Resource = get_script()
 	if scr != null:
 		return scr.resource_path.get_base_dir()
-	return "res://addons/godot_live_mcp"
+	return "res://addons/godot_antigravity_mcp"
 
 
 func _sync_runtime_autoload() -> void:
+	# Clean up legacy v3.0/v3.1 autoload entry cleanly if migrating
+	var legacy_key := "autoload/" + LEGACY_RUNTIME_AUTOLOAD_NAME
+	if ProjectSettings.has_setting(legacy_key):
+		remove_autoload_singleton(LEGACY_RUNTIME_AUTOLOAD_NAME)
+
 	var runtime_script_path := _get_addon_dir().path_join("runtime/runtime_bridge.gd")
 	var setting_key := "autoload/" + RUNTIME_AUTOLOAD_NAME
 	if bool(_settings.runtime_bridge_enabled):
@@ -251,6 +261,26 @@ func _on_clear_errors_requested() -> void:
 	_error_count = 0
 	_last_error = ""
 	_push_ui_log("info", _i18n.t("ev_errors_cleared"))
+	_sync_badge()
+
+
+func _on_clear_log_requested() -> void:
+	_ui_log.clear()
+	_sync_badge()
+
+
+func _on_open_directory_requested(dir_label: String, dir_path: String, create_if_missing: bool) -> void:
+	var res := AntigravitySetup.open_directory(dir_path, create_if_missing)
+	if bool(res.get("ok", false)):
+		_directories_cache = AntigravitySetup.get_mcp_directories(_get_addon_dir(), _android_info)
+		_push_ui_log("info", "Opened folder [%s] -> %s" % [dir_label, String(res.get("opened_path", dir_path))])
+		if _badge != null:
+			_badge.show_toast(_i18n.t("toast_dir_opened", [dir_label]), false)
+	else:
+		var err_msg := String(res.get("error", "Unknown error"))
+		_push_ui_log("error", "Open folder failed [%s]: %s" % [dir_label, err_msg])
+		if _badge != null:
+			_badge.show_toast(_i18n.t("toast_dir_err", [err_msg]), true)
 	_sync_badge()
 
 
@@ -326,6 +356,7 @@ func _on_clear_token() -> void:
 func _on_setup_antigravity_requested() -> void:
 	var res := AntigravitySetup.install_antigravity_plugin(_get_addon_dir(), _settings.to_dict())
 	_antigravity_info = AntigravitySetup.detect_antigravity_install()
+	_directories_cache = AntigravitySetup.get_mcp_directories(_get_addon_dir(), _android_info)
 	if bool(res.get("ok", false)):
 		if bool(res.get("already_configured", false)):
 			var src := String(res.get("source", "plugin"))
@@ -473,6 +504,7 @@ func _sync_badge() -> void:
 		"runtime_active": _debugger_bridge.has_active_session() if _debugger_bridge != null else false,
 		"antigravity": _antigravity_info,
 		"android": _android_info,
+		"directories": _directories_cache,
 		"events": _ui_log,
 		"settings": _settings.to_dict(),
 	})
@@ -579,6 +611,8 @@ func _map_http_to_rpc(http_method: String, http_path: String) -> String:
 		["POST", "/filesystem/rescan"]: return "editor.rescan"
 		["POST", "/editor/screenshot"]: return "editor.screenshot"
 		["POST", "/editor/eval"]: return "editor.eval"
+		["GET", "/editor/directories"]: return "editor.directories"
+		["POST", "/editor/open_dir"]: return "editor.open_dir"
 		["GET", "/android/info"]: return "android.editor_info"
 		["POST", "/runtime"]: return "runtime.command"
 		["POST", "/custom/call"]: return "custom.call"
@@ -781,6 +815,12 @@ func _dispatch_rpc(method: String, params: Dictionary, reply: Callable) -> void:
 			res = ProjectHandler.editor_rescan()
 		"editor.eval":
 			res = ProjectHandler.editor_eval(self, _settings, params)
+		"editor.directories":
+			res = {"status": 200, "data": {"ok": true, "directories": AntigravitySetup.get_mcp_directories(_get_addon_dir(), _android_info)}}
+		"editor.open_dir":
+			var target_p := String(params.get("path", "")).strip_edges()
+			var open_r := AntigravitySetup.open_directory(target_p, bool(params.get("create_if_missing", false)))
+			res = {"status": 200 if bool(open_r.get("ok", false)) else 400, "data": open_r}
 		"android.editor_info":
 			res = AndroidHandler.get_android_editor_info()
 			_android_info = res.get("data", {})
