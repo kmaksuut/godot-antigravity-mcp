@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 /**
- * Optional CLI Auto-Configurator for Godot Live MCP.
+ * 1-Command Antigravity Plugin Installer for Godot Live MCP v3.1.0.
+ * Installs the official Antigravity plugin bundle under ~/.gemini/config/plugins/godot-live-mcp/
+ * (plugin.json, mcp_config.json, scoped rules/AGENTS.md, skills/godot-workflow/SKILL.md).
+ *
  * Usage:
- *   node scripts/setup-mcp.mjs --client antigravity
- *   node scripts/setup-mcp.mjs --client claude_desktop|cursor|windsurf|vscode|zed|all
+ *   node scripts/setup-mcp.mjs
+ *   node scripts/setup-mcp.mjs --ws-port 6572 --http-port 6571 --token <optional>
  */
 
 import fs from "node:fs";
@@ -14,7 +17,9 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, "..");
-const SERVER_PATH = path.join(REPO_ROOT, "addons", "godot_live_mcp", "server", "godot-live-mcp.mjs");
+const SERVER_DIR = path.join(REPO_ROOT, "addons", "godot_live_mcp", "server");
+const SERVER_PATH = path.join(SERVER_DIR, "godot-live-mcp.mjs");
+const PLUGIN_ASSETS = path.join(SERVER_DIR, "antigravity_plugin");
 
 if (!fs.existsSync(SERVER_PATH)) {
   console.error(`Error: Bundled MCP server not found at ${SERVER_PATH}`);
@@ -22,80 +27,59 @@ if (!fs.existsSync(SERVER_PATH)) {
 }
 
 const args = process.argv.slice(2);
-let clientArg = "antigravity";
 let wsPort = "6572";
 let httpPort = "6571";
 let token = "";
 
 for (let i = 0; i < args.length; i++) {
-  if (args[i] === "--client" && args[i + 1]) clientArg = args[++i];
-  else if (args[i] === "--ws-port" && args[i + 1]) wsPort = args[++i];
+  if (args[i] === "--ws-port" && args[i + 1]) wsPort = args[++i];
   else if (args[i] === "--http-port" && args[i + 1]) httpPort = args[++i];
   else if (args[i] === "--token" && args[i + 1]) token = args[++i];
 }
 
-function getConfigPath(clientId) {
-  const home = os.homedir();
-  const appData = process.env.APPDATA || path.join(home, "AppData", "Roaming");
-  const xdgCfg = process.env.XDG_CONFIG_HOME || path.join(home, ".config");
-  switch (clientId) {
-    case "antigravity": return path.join(home, ".gemini", "config", "mcp_config.json");
-    case "claude_desktop":
-      if (process.platform === "win32") return path.join(appData, "Claude", "claude_desktop_config.json");
-      if (process.platform === "darwin") return path.join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json");
-      return path.join(xdgCfg, "Claude", "claude_desktop_config.json");
-    case "cursor": return path.join(home, ".cursor", "mcp.json");
-    case "windsurf": return path.join(home, ".codeium", "windsurf", "mcp_config.json");
-    case "vscode": return path.join(process.cwd(), ".vscode", "mcp.json");
-    case "zed":
-      return process.platform === "win32"
-        ? path.join(appData, "Zed", "settings.json")
-        : path.join(xdgCfg, "zed", "settings.json");
-    default: return null;
-  }
-}
+const pluginDir = path.join(os.homedir(), ".gemini", "config", "plugins", "godot-live-mcp");
+const rulesDir = path.join(pluginDir, "rules");
+const skillsDir = path.join(pluginDir, "skills", "godot-workflow");
+fs.mkdirSync(rulesDir, { recursive: true });
+fs.mkdirSync(skillsDir, { recursive: true });
 
-function configureClient(clientId) {
-  const cfgPath = getConfigPath(clientId);
-  if (!cfgPath) {
-    console.error(`Unsupported client: ${clientId}`);
-    return;
-  }
-  const env = {
-    GODOT_BRIDGE_HOST: "127.0.0.1",
-    GODOT_BRIDGE_WS_PORT: wsPort,
-    GODOT_BRIDGE_PORT: httpPort,
-  };
-  if (token) env.GODOT_BRIDGE_TOKEN = token;
+const env = {
+  GODOT_BRIDGE_HOST: "127.0.0.1",
+  GODOT_BRIDGE_WS_PORT: wsPort,
+  GODOT_BRIDGE_PORT: httpPort,
+};
+if (token) env.GODOT_BRIDGE_TOKEN = token;
 
-  let root = {};
-  if (fs.existsSync(cfgPath)) {
-    const raw = fs.readFileSync(cfgPath, "utf8");
-    if (raw.trim()) {
-      root = JSON.parse(raw);
-      fs.writeFileSync(`${cfgPath}.bak`, raw, "utf8");
-    }
-  }
+fs.writeFileSync(
+  path.join(pluginDir, "plugin.json"),
+  JSON.stringify({
+    name: "godot-live-mcp",
+    displayName: "Godot Live MCP",
+    version: "3.1.0",
+    description: "Real-time WebSocket Godot 4 Editor, Runtime Playtest & Android ADB Debugger bridge for Antigravity.",
+    author: "kmaksuut",
+  }, null, 2) + "\n",
+  "utf8"
+);
 
-  if (clientId === "vscode") {
-    root.servers = root.servers && typeof root.servers === "object" ? root.servers : {};
-    root.servers["godot-live-mcp"] = { type: "stdio", command: "node", args: [SERVER_PATH], env };
-  } else if (clientId === "zed") {
-    root.context_servers = root.context_servers && typeof root.context_servers === "object" ? root.context_servers : {};
-    root.context_servers["godot-live-mcp"] = { command: { path: "node", args: [SERVER_PATH], env } };
-  } else {
-    root.mcpServers = root.mcpServers && typeof root.mcpServers === "object" ? root.mcpServers : {};
-    root.mcpServers["godot-live-mcp"] = { command: "node", args: [SERVER_PATH], env };
-  }
+fs.writeFileSync(
+  path.join(pluginDir, "mcp_config.json"),
+  JSON.stringify({
+    mcpServers: {
+      "godot-live-mcp": {
+        command: "node",
+        args: [SERVER_PATH],
+        env,
+      },
+    },
+  }, null, 2) + "\n",
+  "utf8"
+);
 
-  fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
-  fs.writeFileSync(cfgPath, `${JSON.stringify(root, null, 2)}\n`, "utf8");
-  console.log(`[OK] Configured ${clientId} -> ${cfgPath}`);
-}
+const srcRules = path.join(PLUGIN_ASSETS, "AGENTS.md");
+if (fs.existsSync(srcRules)) fs.copyFileSync(srcRules, path.join(rulesDir, "AGENTS.md"));
+const srcSkill = path.join(PLUGIN_ASSETS, "SKILL.md");
+if (fs.existsSync(srcSkill)) fs.copyFileSync(srcSkill, path.join(skillsDir, "SKILL.md"));
 
-const targets = clientArg === "all"
-  ? ["antigravity", "claude_desktop", "cursor", "windsurf", "vscode", "zed"]
-  : [clientArg];
-
-for (const t of targets) configureClient(t);
-console.log("Restart your AI client to connect over ws://127.0.0.1:" + wsPort);
+console.log(`[OK] Installed Antigravity plugin -> ${pluginDir}`);
+console.log(`Restart or launch Antigravity to connect over ws://127.0.0.1:${wsPort}`);

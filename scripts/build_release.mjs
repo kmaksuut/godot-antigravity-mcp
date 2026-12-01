@@ -2,7 +2,7 @@
 /**
  * Self-contained release packager for Godot Live MCP.
  * Produces a single unified Godot AssetLib & itch.io custom-import ZIP under ./releases/:
- *   godot-live-mcp-v3.0.0.zip -> unpacks cleanly to addons/godot_live_mcp/
+ *   godot-live-mcp-v3.1.0.zip -> unpacks cleanly to addons/godot_live_mcp/
  *   (includes the embedded zero-dependency Node.js MCP server inside server/godot-live-mcp.mjs!)
  */
 
@@ -18,7 +18,7 @@ const RELEASES_DIR = path.join(REPO_DIR, "releases");
 const ADDON_DIR = path.join(REPO_DIR, "addons", "godot_live_mcp");
 const PKG_PATH = path.join(ADDON_DIR, "server", "package.json");
 const PKG = JSON.parse(fs.readFileSync(PKG_PATH, "utf8"));
-const VERSION = PKG.version || "3.0.0";
+const VERSION = PKG.version || "3.1.0";
 
 if (!fs.existsSync(path.join(ADDON_DIR, "plugin.cfg"))) {
   throw new Error(`Addon not found at ${ADDON_DIR}`);
@@ -54,8 +54,25 @@ const unifiedZip = path.join(RELEASES_DIR, `godot-live-mcp-v${VERSION}.zip`);
 if (fs.existsSync(unifiedZip)) fs.unlinkSync(unifiedZip);
 
 if (process.platform === "win32") {
-  const cmd = `Compress-Archive -Path 'addons' -DestinationPath '${unifiedZip}' -Force`;
-  const res = spawnSync("powershell", ["-NoProfile", "-Command", cmd], { cwd: REPO_DIR, encoding: "utf8" });
+  // Use System.IO.Compression with explicit POSIX forward slashes so macOS/Linux Godot imports cleanly.
+  const psScript = [
+    "$ErrorActionPreference = 'Stop'",
+    "Add-Type -AssemblyName System.IO.Compression",
+    "Add-Type -AssemblyName System.IO.Compression.FileSystem",
+    `$root = (Resolve-Path '${REPO_DIR.replace(/'/g, "''")}').Path`,
+    `$zipPath = '${unifiedZip.replace(/'/g, "''")}'`,
+    "if (Test-Path $zipPath) { Remove-Item $zipPath -Force }",
+    "$archive = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create)",
+    "try {",
+    "  Get-ChildItem -Path (Join-Path $root 'addons') -Recurse -File -Force | ForEach-Object {",
+    "    $rel = $_.FullName.Substring($root.Length + 1).Replace('\\', '/')",
+    "    [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $_.FullName, $rel, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null",
+    "  }",
+    "} finally {",
+    "  $archive.Dispose()",
+    "}",
+  ].join("\n");
+  const res = spawnSync("powershell", ["-NoProfile", "-Command", psScript], { cwd: REPO_DIR, encoding: "utf8" });
   if (res.status !== 0) throw new Error(`ZIP failed: ${res.stderr}`);
 } else {
   const res = spawnSync("zip", ["-r", unifiedZip, "addons"], { cwd: REPO_DIR, encoding: "utf8" });

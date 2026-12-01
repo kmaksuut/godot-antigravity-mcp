@@ -1,12 +1,14 @@
 @tool
 extends PanelContainer
 
-## Animated Toolbar Status Pill + 3-Tab Control Popup (Overview, Live Events, Setup & Security)
-## with bilingual EN/TR support, WebSocket RTT display, instant AI context push,
-## 1-Click MCP Auto-Configure (safe .bak backup + JSON merge), and pixel-accurate
-## HiDPI/multi-window first-click PopupPanel clamping.
+## Animated Toolbar Status Pill + 3-Tab Control Popup for Antigravity
+## Features:
+## - Auto-detects Antigravity installation & shows Launch Antigravity button when disconnected
+## - 1-Click official Antigravity Plugin setup + Copy JSON
+## - Real-time WebSocket RTT, filterable Live Events, Android ADB readiness readout
+## - Pixel-accurate HiDPI & multi-window first-click PopupPanel clamping
 
-const McpInstaller = preload("core/mcp_installer.gd")
+const AntigravitySetup = preload("core/antigravity_setup.gd")
 
 signal restart_requested
 signal clear_errors_requested
@@ -15,7 +17,8 @@ signal push_context_requested(note: String)
 signal settings_changed(patch: Dictionary)
 signal regenerate_token_requested
 signal clear_token_requested
-signal auto_configure_requested(client_id: String)
+signal setup_antigravity_requested
+signal launch_antigravity_requested
 
 const COLOR_GREEN_BG := Color(0.06, 0.22, 0.14, 0.94)
 const COLOR_GREEN_BORDER := Color(0.18, 0.85, 0.48, 0.95)
@@ -31,16 +34,6 @@ const COLOR_RED_DOT := Color(1.0, 0.30, 0.34, 1.0)
 
 const COLOR_FLASH_RPC := Color(0.32, 0.82, 1.0, 1.0)
 const COLOR_FLASH_PUSH := Color(0.70, 0.48, 1.0, 1.0)
-
-const CLIENT_PRESETS := [
-	{"id": "antigravity", "label": "Antigravity (Global MCP)"},
-	{"id": "claude_desktop", "label": "Claude Desktop"},
-	{"id": "cursor", "label": "Cursor"},
-	{"id": "windsurf", "label": "Windsurf"},
-	{"id": "vscode", "label": "VS Code (.vscode/mcp.json)"},
-	{"id": "claude_code", "label": "Claude Code (CLI)"},
-	{"id": "zed", "label": "Zed"},
-]
 
 
 class _PulseDot extends Control:
@@ -67,7 +60,7 @@ class _PulseDot extends Control:
 
 
 var _i18n: RefCounted = null
-var _brand_title: String = "Godot Live MCP v3.0.0"
+var _brand_title: String = "Godot Live MCP v3.1.0"
 var _addon_dir: String = "res://addons/godot_live_mcp"
 
 var _style: StyleBoxFlat
@@ -80,6 +73,8 @@ var _popup_header_label: Label
 var _popup_state_label: Label
 var _tabs: TabContainer
 var _diag_label: RichTextLabel
+var _launch_agy_ov_btn: Button
+var _note_title: Label
 var _note_input: LineEdit
 var _send_note_btn: Button
 var _push_ctx_btn: Button
@@ -87,7 +82,6 @@ var _restart_btn: Button
 var _clear_btn: Button
 var _rescan_btn: Button
 var _toast_label: Label
-var _note_title: Label
 
 # Events tab
 var _event_filter_opt: OptionButton
@@ -95,10 +89,10 @@ var _events_label: RichTextLabel
 var _event_filter_mode: String = "all"
 
 # Setup & Security tab
-var _client_preset_opt: OptionButton
-var _target_path_label: Label
-var _auto_install_btn: Button
+var _setup_agy_btn: Button
 var _copy_cfg_btn: Button
+var _launch_agy_cfg_btn: Button
+var _target_path_label: Label
 var _chk_eval: CheckBox
 var _chk_readonly: CheckBox
 var _chk_http: CheckBox
@@ -109,7 +103,6 @@ var _lang_opt: OptionButton
 var _token_display: LineEdit
 var _regen_tok_btn: Button
 var _clear_tok_btn: Button
-var _lbl_client_preset: Label
 var _lbl_ws_port: Label
 var _lbl_http_port: Label
 var _lbl_language: Label
@@ -151,7 +144,7 @@ func _init() -> void:
 	hbox.add_child(_dot)
 
 	_label = Label.new()
-	_label.text = "0 MCP • Offline"
+	_label.text = "Antigravity • Offline"
 	_label.add_theme_font_size_override("font_size", 12)
 	_label.add_theme_color_override("font_color", Color(0.95, 0.97, 0.99, 1.0))
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -173,20 +166,15 @@ func configure(i18n_ref: RefCounted, brand_title: String, addon_dir: String = "r
 	if not addon_dir.is_empty():
 		_addon_dir = addon_dir
 	_apply_locale()
-	_update_target_path_preview()
 
 
 func _t(key: String, args: Array = []) -> String:
-	if _i18n != null:
-		return String(_i18n.call("t", key, args))
-	return key
+	return String(_i18n.call("t", key, args)) if _i18n != null else key
 
 
 func _build_popup() -> void:
 	_popup = PopupPanel.new()
 	_popup.name = "GodotLiveMCPPopup"
-	# CRITICAL: Disable wrap_controls so PopupPanel NEVER inflates past screen bounds
-	# on first click before RichTextLabel/TabContainer compute wrapped text widths.
 	_popup.wrap_controls = false
 	_popup.unresizable = true
 	var pop_style := StyleBoxFlat.new()
@@ -219,7 +207,7 @@ func _build_popup() -> void:
 	header_hbox.add_child(_popup_header_label)
 
 	_popup_state_label = Label.new()
-	_popup_state_label.text = "WAITING FOR MCP"
+	_popup_state_label.text = "WAITING FOR ANTIGRAVITY"
 	_popup_state_label.add_theme_font_size_override("font_size", 11)
 	_popup_state_label.add_theme_color_override("font_color", COLOR_RED_DOT)
 	header_hbox.add_child(_popup_state_label)
@@ -236,7 +224,7 @@ func _build_popup() -> void:
 	ov_box.name = "Overview"
 	ov_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ov_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	ov_box.add_theme_constant_override("separation", 8)
+	ov_box.add_theme_constant_override("separation", 7)
 	_tabs.add_child(ov_box)
 
 	_diag_label = RichTextLabel.new()
@@ -247,9 +235,15 @@ func _build_popup() -> void:
 	_diag_label.selection_enabled = true
 	_diag_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_diag_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_diag_label.custom_minimum_size = Vector2(0, 124)
+	_diag_label.custom_minimum_size = Vector2(0, 140)
 	_diag_label.add_theme_font_size_override("normal_font_size", 12)
 	ov_box.add_child(_diag_label)
+
+	# Shown automatically when Antigravity is installed on this PC and not connected yet!
+	_launch_agy_ov_btn = Button.new()
+	_launch_agy_ov_btn.visible = false
+	_launch_agy_ov_btn.pressed.connect(func() -> void: launch_antigravity_requested.emit())
+	ov_box.add_child(_launch_agy_ov_btn)
 
 	ov_box.add_child(HSeparator.new())
 
@@ -321,9 +315,9 @@ func _build_popup() -> void:
 	_events_label.add_theme_font_size_override("normal_font_size", 11)
 	ev_box.add_child(_events_label)
 
-	# --- TAB 3: Setup & Security ---
+	# --- TAB 3: Antigravity & Security ---
 	var cfg_scroll := ScrollContainer.new()
-	cfg_scroll.name = "Setup & Security"
+	cfg_scroll.name = "Antigravity & Security"
 	cfg_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cfg_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	cfg_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -334,34 +328,22 @@ func _build_popup() -> void:
 	cfg_box.add_theme_constant_override("separation", 6)
 	cfg_scroll.add_child(cfg_box)
 
-	# 1-Click Auto-Configure + Copy MCP JSON
-	var preset_row := HBoxContainer.new()
-	preset_row.add_theme_constant_override("separation", 6)
-	cfg_box.add_child(preset_row)
+	var agy_row := HBoxContainer.new()
+	agy_row.add_theme_constant_override("separation", 6)
+	cfg_box.add_child(agy_row)
 
-	_lbl_client_preset = Label.new()
-	preset_row.add_child(_lbl_client_preset)
-
-	_client_preset_opt = OptionButton.new()
-	_client_preset_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_client_preset_opt.clip_text = true
-	for i in range(CLIENT_PRESETS.size()):
-		_client_preset_opt.add_item(String(CLIENT_PRESETS[i]["label"]), i)
-	_client_preset_opt.item_selected.connect(func(_idx: int) -> void: _update_target_path_preview())
-	preset_row.add_child(_client_preset_opt)
-
-	var action_row := HBoxContainer.new()
-	action_row.add_theme_constant_override("separation", 6)
-	cfg_box.add_child(action_row)
-
-	_auto_install_btn = Button.new()
-	_auto_install_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_auto_install_btn.pressed.connect(_on_auto_configure_mcp)
-	action_row.add_child(_auto_install_btn)
+	_setup_agy_btn = Button.new()
+	_setup_agy_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_setup_agy_btn.pressed.connect(func() -> void: setup_antigravity_requested.emit())
+	agy_row.add_child(_setup_agy_btn)
 
 	_copy_cfg_btn = Button.new()
 	_copy_cfg_btn.pressed.connect(_on_copy_mcp_config)
-	action_row.add_child(_copy_cfg_btn)
+	agy_row.add_child(_copy_cfg_btn)
+
+	_launch_agy_cfg_btn = Button.new()
+	_launch_agy_cfg_btn.pressed.connect(func() -> void: launch_antigravity_requested.emit())
+	cfg_box.add_child(_launch_agy_cfg_btn)
 
 	_target_path_label = Label.new()
 	_target_path_label.clip_text = true
@@ -372,7 +354,6 @@ func _build_popup() -> void:
 
 	cfg_box.add_child(HSeparator.new())
 
-	# Security & feature checkboxes
 	_chk_eval = CheckBox.new()
 	_chk_eval.toggled.connect(func(v: bool) -> void: _emit_setting("allow_eval", v))
 	cfg_box.add_child(_chk_eval)
@@ -389,7 +370,6 @@ func _build_popup() -> void:
 	_chk_runtime.toggled.connect(func(v: bool) -> void: _emit_setting("runtime_bridge_enabled", v))
 	cfg_box.add_child(_chk_runtime)
 
-	# Ports & Language
 	var ports_row := HBoxContainer.new()
 	ports_row.add_theme_constant_override("separation", 8)
 	cfg_box.add_child(ports_row)
@@ -425,7 +405,6 @@ func _build_popup() -> void:
 	_lang_opt.item_selected.connect(_on_language_selected)
 	lang_row.add_child(_lang_opt)
 
-	# Auth Token
 	_lbl_token = Label.new()
 	cfg_box.add_child(_lbl_token)
 
@@ -446,7 +425,6 @@ func _build_popup() -> void:
 	_clear_tok_btn.pressed.connect(func() -> void: clear_token_requested.emit())
 	tok_row.add_child(_clear_tok_btn)
 
-	# Toast banner at bottom
 	_toast_label = Label.new()
 	_toast_label.visible = false
 	_toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -455,27 +433,16 @@ func _build_popup() -> void:
 	root_vbox.add_child(_toast_label)
 
 
-func _selected_client_id() -> String:
-	var idx := clampi(_client_preset_opt.selected, 0, CLIENT_PRESETS.size() - 1)
-	return String(CLIENT_PRESETS[idx]["id"])
-
-
-func _update_target_path_preview() -> void:
-	if _target_path_label == null:
-		return
-	var cid := _selected_client_id()
-	if cid == "claude_code":
-		_target_path_label.text = _t("lbl_target_cfg", ["CLI -> clipboard (claude mcp add)"])
-	else:
-		_target_path_label.text = _t("lbl_target_cfg", [McpInstaller.get_client_config_path(cid)])
-
-
 func _apply_locale() -> void:
 	tooltip_text = _t("badge_tooltip")
 	_popup_header_label.text = _brand_title
 	_tabs.set_tab_title(0, _t("tab_overview"))
 	_tabs.set_tab_title(1, _t("tab_events"))
 	_tabs.set_tab_title(2, _t("tab_config"))
+	_launch_agy_ov_btn.text = _t("btn_launch_agy")
+	_launch_agy_cfg_btn.text = _t("btn_launch_agy")
+	_setup_agy_btn.text = _t("btn_setup_agy")
+	_copy_cfg_btn.text = _t("btn_copy_config")
 	_note_title.text = _t("lbl_quick_note")
 	_note_input.placeholder_text = _t("placeholder_note")
 	_send_note_btn.text = _t("btn_send_note")
@@ -487,9 +454,6 @@ func _apply_locale() -> void:
 	_event_filter_opt.set_item_text(1, _t("filter_rpc"))
 	_event_filter_opt.set_item_text(2, _t("filter_push"))
 	_event_filter_opt.set_item_text(3, _t("filter_err"))
-	_lbl_client_preset.text = _t("lbl_client_preset")
-	_auto_install_btn.text = _t("btn_auto_install")
-	_copy_cfg_btn.text = _t("btn_copy_config")
 	_chk_eval.text = _t("chk_allow_eval")
 	_chk_readonly.text = _t("chk_read_only")
 	_chk_http.text = _t("chk_http_fallback")
@@ -500,7 +464,7 @@ func _apply_locale() -> void:
 	_lbl_token.text = _t("lbl_token")
 	_regen_tok_btn.text = _t("btn_regen_token")
 	_clear_tok_btn.text = _t("btn_clear_token")
-	_update_target_path_preview()
+	_target_path_label.text = _t("lbl_target_cfg", [AntigravitySetup.get_plugin_dir_path()])
 
 
 func _emit_setting(key: String, val: Variant) -> void:
@@ -512,12 +476,7 @@ func _emit_setting(key: String, val: Variant) -> void:
 func _on_language_selected(index: int) -> void:
 	if _syncing_ui:
 		return
-	var code := "auto"
-	if index == 1:
-		code = "en"
-	elif index == 2:
-		code = "tr"
-	settings_changed.emit({"language": code})
+	settings_changed.emit({"language": "en" if index == 1 else ("tr" if index == 2 else "auto")})
 
 
 func _on_event_filter_selected(index: int) -> void:
@@ -532,26 +491,16 @@ func _on_event_filter_selected(index: int) -> void:
 func _on_send_note(text: String) -> void:
 	push_context_requested.emit(text.strip_edges())
 	_note_input.clear()
-	var active := int(_last_state.get("active_count", 0))
-	_show_toast(_t("toast_pushed", [active]), false)
+	show_toast(_t("toast_pushed", [int(_last_state.get("active_count", 0))]), false)
 
 
 func _on_copy_mcp_config() -> void:
 	var cfg: Dictionary = _last_state.get("settings", {})
-	var snippet := McpInstaller.build_snippet(_selected_client_id(), _addon_dir, cfg)
-	DisplayServer.clipboard_set(snippet)
-	_show_toast(_t("toast_copied"), false)
-
-
-func _on_auto_configure_mcp() -> void:
-	auto_configure_requested.emit(_selected_client_id())
+	DisplayServer.clipboard_set(AntigravitySetup.build_antigravity_snippet(_addon_dir, cfg))
+	show_toast(_t("toast_copied"), false)
 
 
 func show_toast(msg: String, is_err: bool = false) -> void:
-	_show_toast(msg, is_err)
-
-
-func _show_toast(msg: String, is_err: bool = false) -> void:
 	_toast_label.text = msg
 	_toast_label.add_theme_color_override("font_color", COLOR_RED_DOT if is_err else COLOR_GREEN_DOT)
 	_toast_label.visible = true
@@ -572,7 +521,7 @@ func _gui_input(event: InputEvent) -> void:
 func _compute_clamped_popup_rect() -> Rect2i:
 	var ui_scale := EditorInterface.get_editor_scale() if Engine.is_editor_hint() else 1.0
 	var pop_w := int(round(532.0 * ui_scale))
-	var pop_h := int(round(472.0 * ui_scale))
+	var pop_h := int(round(484.0 * ui_scale))
 	var margin := int(round(12.0 * ui_scale))
 	var gap := int(round(6.0 * ui_scale))
 
@@ -600,7 +549,6 @@ func _compute_clamped_popup_rect() -> Rect2i:
 	pop_w = mini(pop_w, maxi(320, bounds.size.x - margin * 2))
 	pop_h = mini(pop_h, maxi(300, bounds.size.y - margin * 2))
 
-	# Right-align popup with the badge (prevents overflowing right edge of monitor)
 	var pos_x := badge_x + badge_w - pop_w
 	var pos_y := badge_y + badge_h + gap
 
@@ -748,6 +696,8 @@ func _refresh_popup_contents() -> void:
 	var runtime_active := bool(_last_state.get("runtime_active", false))
 	var clients: Array = _last_state.get("clients", [])
 	var cfg: Dictionary = _last_state.get("settings", {})
+	var agy_info: Dictionary = _last_state.get("antigravity", {})
+	var android_info: Dictionary = _last_state.get("android", {})
 
 	match _state_mode:
 		"connected":
@@ -763,6 +713,23 @@ func _refresh_popup_contents() -> void:
 			_popup_state_label.text = _t("state_offline")
 			_popup_state_label.add_theme_color_override("font_color", COLOR_RED_DOT)
 
+	var agy_installed := bool(agy_info.get("installed", false))
+	var agy_can_launch := bool(agy_info.get("can_launch", false))
+	var agy_configured := bool(agy_info.get("mcp_configured", false))
+	var agy_status_txt := _t("lbl_agy_missing")
+	var agy_color := "#f87171"
+	if agy_installed:
+		agy_status_txt = _t("lbl_agy_installed_ready") if agy_configured else _t("lbl_agy_installed_unconfigured")
+		agy_color = "#4ade80" if agy_configured else "#fbbf24"
+
+	# Show quick "Launch Antigravity" button right in Overview when installed & offline!
+	_launch_agy_ov_btn.visible = agy_can_launch and active_count == 0
+	_launch_agy_cfg_btn.disabled = not agy_can_launch
+
+	var adb_found := bool(android_info.get("adb_found", false))
+	var adb_txt := _t("lbl_adb_ready", [String(android_info.get("adb_path", "")).get_file()]) if adb_found else _t("lbl_adb_missing")
+	var adb_col := "#38bdf8" if adb_found else "#94a3b8"
+
 	var client_summary := _t("lbl_none")
 	if not clients.is_empty():
 		var parts: Array[String] = []
@@ -771,7 +738,7 @@ func _refresh_popup_contents() -> void:
 				var tr_tag := String(c.get("transport", "ws")).to_upper()
 				var rtt := float(c.get("rtt_ms", 0.0))
 				var rtt_str := (", %.1fms" % rtt) if rtt > 0.01 else ""
-				parts.append("[%s] %s (PID %s%s)" % [tr_tag, str(c.get("client", "mcp")), str(c.get("pid", "?")), rtt_str])
+				parts.append("[%s] %s (PID %s%s)" % [tr_tag, str(c.get("client", "antigravity")), str(c.get("pid", "?")), rtt_str])
 		client_summary = ", ".join(parts)
 
 	var http_status_txt := _t("lbl_disabled")
@@ -781,6 +748,7 @@ func _refresh_popup_contents() -> void:
 		http_color = "#4ade80" if http_listening else "#f87171"
 
 	var diag_lines: Array[String] = [
+		"[b]%s:[/b] [color=%s]%s[/color]" % [_t("lbl_antigravity"), agy_color, agy_status_txt],
 		"[b]%s:[/b] [color=%s]%s[/color] (ws://127.0.0.1:%d)" % [
 			_t("lbl_ws"), "#4ade80" if ws_listening else "#f87171",
 			_t("lbl_listening") if ws_listening else _t("lbl_stopped"), ws_port,
@@ -788,10 +756,11 @@ func _refresh_popup_contents() -> void:
 		"[b]%s:[/b] [color=%s]%s[/color] (http://127.0.0.1:%d)" % [
 			_t("lbl_http"), http_color, http_status_txt, http_port,
 		],
-		"[b]%s:[/b] [color=%s]%s[/color]" % [
+		"[b]%s:[/b] [color=%s]%s[/color]   |   [b]%s:[/b] [color=%s]%s[/color]" % [
 			_t("lbl_runtime"),
 			"#38bdf8" if runtime_active else "#94a3b8",
 			_t("lbl_runtime_active") if runtime_active else _t("lbl_runtime_idle"),
+			_t("lbl_android_adb"), adb_col, adb_txt,
 		],
 		"[b]%s:[/b] %s" % [_t("lbl_clients"), client_summary],
 		"[b]%s[/b]" % _t("lbl_stats", [total_requests, pushed_count, error_count]),
@@ -817,7 +786,6 @@ func _refresh_popup_contents() -> void:
 	var tok := String(cfg.get("auth_token", ""))
 	_token_display.text = tok if not tok.is_empty() else _t("lbl_token_empty")
 	_syncing_ui = false
-	_update_target_path_preview()
 
 
 func _refresh_events_tab() -> void:

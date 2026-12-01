@@ -300,7 +300,11 @@ func _cmd_eval(params: Dictionary) -> Dictionary:
 	for line in code.split("\n"):
 		indented.append("\t" + line)
 	var wrapped := (
-		"extends RefCounted\n\nfunc run(tree: SceneTree, current_scene: Node) -> Variant:\n"
+		"extends RefCounted\n\n"
+		+ "var _tree: SceneTree\n"
+		+ "func get_tree() -> SceneTree:\n\treturn _tree\n\n"
+		+ "func run(tree: SceneTree, current_scene: Node) -> Variant:\n"
+		+ "\t_tree = tree\n"
 		+ "\n".join(indented)
 		+ "\n\treturn null\n"
 	)
@@ -308,7 +312,7 @@ func _cmd_eval(params: Dictionary) -> Dictionary:
 	scr.source_code = wrapped
 	var err := scr.reload()
 	if err != OK:
-		return {"ok": false, "error": "Runtime GDScript compile failed (err %d)" % err}
+		return {"ok": false, "error": "Runtime GDScript compile failed (err %d). Hint: use untyped `var x = ...` for dynamic properties." % err}
 	var runner: Variant = scr.new()
 	var res: Variant = (runner as Object).call("run", get_tree(), get_tree().current_scene)
 	return {"ok": true, "result": TypeCodec.json_safe(res)}

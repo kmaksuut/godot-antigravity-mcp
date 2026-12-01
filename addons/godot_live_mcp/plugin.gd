@@ -1,19 +1,19 @@
-﻿@tool
+@tool
 extends EditorPlugin
 
-## Godot Live MCP v3.0.0
+## Godot Live MCP v3.1.0 (Antigravity Edition)
 ## Real-time bidirectional WebSocket JSON-RPC 2.0 + Push Events + Runtime Playtest Bridge
 ## + Optional Hardened HTTP Legacy Fallback + GDScript Custom Tool Extension API.
 
-const BRIDGE_VERSION := "3.0.0"
-const BRAND_NAME := "Godot Live MCP v3.0.0"
+const BRIDGE_VERSION := "3.1.0"
+const BRAND_NAME := "Godot Live MCP v3.1.0"
 const RUNTIME_AUTOLOAD_NAME := "GodotLiveMCPRuntime"
 const HEARTBEAT_TTL_MS := 14000
 const MAX_UI_LOG := 80
 
 const I18nScript = preload("core/i18n.gd")
 const SettingsScript = preload("core/settings.gd")
-const McpInstaller = preload("core/mcp_installer.gd")
+const AntigravitySetup = preload("core/antigravity_setup.gd")
 const TypeCodec = preload("core/type_codec.gd")
 const WsServerScript = preload("core/ws_server.gd")
 const HttpServerScript = preload("core/http_server.gd")
@@ -26,6 +26,7 @@ const ResourceHandler = preload("handlers/resource_handler.gd")
 const TileMapHandler = preload("handlers/tilemap_handler.gd")
 const AnimationHandler = preload("handlers/animation_handler.gd")
 const ProjectHandler = preload("handlers/project_handler.gd")
+const AndroidHandler = preload("handlers/android_handler.gd")
 const StatusBadgeScript = preload("status_badge.gd")
 
 const WRITE_METHODS := [
@@ -57,6 +58,8 @@ var _last_command: String = "-"
 var _last_error: String = ""
 var _ui_log: Array[Dictionary] = []
 var _last_badge_sync_ms: int = 0
+var _antigravity_info: Dictionary = {}
+var _android_info: Dictionary = {}
 
 
 ## --- Public GDScript Extension API ---
@@ -133,6 +136,9 @@ func _enter_tree() -> void:
 
 	_sync_runtime_autoload()
 
+	_antigravity_info = AntigravitySetup.detect_antigravity_install()
+	_android_info = AndroidHandler.get_android_editor_info().get("data", {})
+
 	_badge = StatusBadgeScript.new()
 	_badge.configure(_i18n, BRAND_NAME, _get_addon_dir())
 	_badge.restart_requested.connect(_on_restart_requested)
@@ -142,7 +148,8 @@ func _enter_tree() -> void:
 	_badge.settings_changed.connect(_on_settings_changed)
 	_badge.regenerate_token_requested.connect(_on_regenerate_token)
 	_badge.clear_token_requested.connect(_on_clear_token)
-	_badge.auto_configure_requested.connect(_on_auto_configure_requested)
+	_badge.setup_antigravity_requested.connect(_on_setup_antigravity_requested)
+	_badge.launch_antigravity_requested.connect(_on_launch_antigravity_requested)
 	add_control_to_container(CONTAINER_TOOLBAR, _badge)
 
 	_start_servers()
@@ -316,24 +323,38 @@ func _on_clear_token() -> void:
 	_sync_badge()
 
 
-func _on_auto_configure_requested(client_id: String) -> void:
-	var res := McpInstaller.auto_configure_client(client_id, _get_addon_dir(), _settings.to_dict())
+func _on_setup_antigravity_requested() -> void:
+	var res := AntigravitySetup.install_antigravity_plugin(_get_addon_dir(), _settings.to_dict())
+	_antigravity_info = AntigravitySetup.detect_antigravity_install()
 	if bool(res.get("ok", false)):
-		if bool(res.get("clipboard_only", false)):
-			var msg := String(res.get("message", _i18n.t("toast_copied")))
-			_push_ui_log("ok", msg)
+		if bool(res.get("already_configured", false)):
+			var src := String(res.get("source", "plugin"))
+			_push_ui_log("info", _i18n.t("toast_already_configured", [src]))
 			if _badge != null:
-				_badge.show_toast(msg, false)
+				_badge.show_toast(_i18n.t("toast_already_configured", [src]), false)
 		else:
-			var cfg_path := String(res.get("config_path", ""))
-			_push_ui_log("ok", "Auto-configured MCP for %s -> %s" % [client_id, cfg_path])
+			_push_ui_log("ok", "Installed Antigravity plugin -> %s" % String(res.get("plugin_dir", "")))
 			if _badge != null:
-				_badge.show_toast(_i18n.t("toast_installed") + " (" + cfg_path.get_file() + ")", false)
+				_badge.show_toast(_i18n.t("toast_installed"), false)
 	else:
 		var err_msg := String(res.get("error", "Unknown error"))
-		_push_ui_log("error", "Auto-configure (%s) failed: %s" % [client_id, err_msg])
+		_push_ui_log("error", "Antigravity setup failed: %s" % err_msg)
 		if _badge != null:
 			_badge.show_toast(_i18n.t("toast_install_fail", [err_msg]), true)
+	_sync_badge()
+
+
+func _on_launch_antigravity_requested() -> void:
+	var res := AntigravitySetup.launch_antigravity("res://")
+	if bool(res.get("ok", false)):
+		_push_ui_log("ok", "Launched Antigravity (PID %d)" % int(res.get("pid", 0)))
+		if _badge != null:
+			_badge.show_toast(_i18n.t("toast_launched"), false)
+	else:
+		var err_msg := String(res.get("error", "Unknown error"))
+		_push_ui_log("error", "Launch Antigravity failed: %s" % err_msg)
+		if _badge != null:
+			_badge.show_toast(_i18n.t("toast_launch_fail", [err_msg]), true)
 	_sync_badge()
 
 
@@ -450,6 +471,8 @@ func _sync_badge() -> void:
 		"last_command": _last_command,
 		"last_error": _last_error,
 		"runtime_active": _debugger_bridge.has_active_session() if _debugger_bridge != null else false,
+		"antigravity": _antigravity_info,
+		"android": _android_info,
 		"events": _ui_log,
 		"settings": _settings.to_dict(),
 	})
@@ -556,6 +579,7 @@ func _map_http_to_rpc(http_method: String, http_path: String) -> String:
 		["POST", "/filesystem/rescan"]: return "editor.rescan"
 		["POST", "/editor/screenshot"]: return "editor.screenshot"
 		["POST", "/editor/eval"]: return "editor.eval"
+		["GET", "/android/info"]: return "android.editor_info"
 		["POST", "/runtime"]: return "runtime.command"
 		["POST", "/custom/call"]: return "custom.call"
 	return ""
@@ -757,6 +781,9 @@ func _dispatch_rpc(method: String, params: Dictionary, reply: Callable) -> void:
 			res = ProjectHandler.editor_rescan()
 		"editor.eval":
 			res = ProjectHandler.editor_eval(self, _settings, params)
+		"android.editor_info":
+			res = AndroidHandler.get_android_editor_info()
+			_android_info = res.get("data", {})
 		"custom.list":
 			res = {"status": 200, "data": {"ok": true, "tools": list_custom_tools()}}
 		"custom.call":

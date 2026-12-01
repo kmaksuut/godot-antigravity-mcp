@@ -1,22 +1,21 @@
 # Changelog
 
-## [3.0.0] - 2026-11-27
+## [3.1.0] - 2026-12-02
 
 ### Added
-- **Native WebSocket JSON-RPC 2.0 Server (`WebSocketPeer.accept_stream`):** Persistent sub-millisecond full-duplex connection on `ws://127.0.0.1:6572` with 16MB frame buffers, native heartbeat, and multi-client support.
-- **Real-Time Push Event Bus:** Instant Godot → MCP notifications for scene changes, selection, saves, filesystem/reimports, active script, play state, debugger breaks, and manual "Push Context to AI" notes from the toolbar popup.
-- **Live Runtime Playtest & Debugger Bridge:** Zero-extra-port `EditorDebuggerPlugin` + debug-only `EngineDebugger` runtime companion for live SceneTree inspection, property mutation, synthetic keyboard/mouse/action inputs, live game viewport screenshots, and FPS/memory/draw-call telemetry.
-- **Atomic Batch Undo/Redo (`batch.execute`):** Execute multi-node and signal workflows in a single WebSocket round-trip and single `Ctrl+Z` step.
-- **2D/3D Authoring Tools:** `TileMapLayer` & `GridMap` painting with UndoRedo, `AnimationPlayer` track/keyframe authoring & preview, `ShaderMaterial` live uniform editing, `ScriptEditor` + breakpoints, `ResourceUID` / `.tres` management, `AudioServer` buses, physics/render layer names, and plugin toggling.
-- **GDScript Extension API:** `register_custom_tool()` & `push_custom_event()` for project-specific AI tools.
-- **3-Tab Bilingual Toolbar UI (EN / TR):** Live RTT latency pill, filterable event stream, security controls (Auth Token, Read-Only Safe Mode, Eval toggle), and One-Click MCP Config Copy for Claude Desktop, Claude Code, Cursor, Windsurf, Antigravity, VS Code, and Zed.
-- **MCP Resources, Prompts & Inline Vision Images:** Supports `resources/list`, `resources/subscribe`, `prompts/list`, and native MCP `image` blocks for viewport screenshots.
+- **Antigravity-Exclusive Streamlining:** Focused 100% on Antigravity — removed unrelated AI client presets and dead code.
+- **Auto-Detect & Launch Antigravity:** Automatically detects Antigravity installation on Windows, macOS, and Linux, checks existing Antigravity MCP/plugin config without creating duplicates, and surfaces a **Launch Antigravity** button in the Godot toolbar popup whenever Antigravity is installed and offline.
+- **1-Click Official Antigravity Plugin Setup:** Installs `~/.gemini/config/plugins/godot-live-mcp/` (`plugin.json`, `mcp_config.json`, Godot-scoped `rules/AGENTS.md`, and `skills/godot-workflow/SKILL.md`) right from Godot.
+- **Direct Android ADB Debugger & Live Mobile Testing (5 New Tools):** `godot_android_devices`, `godot_android_deploy` (clean APK export + install + launch + `adb reverse` + AVD launch), `godot_android_logcat` (structured Godot/Java/Native crash parser), `godot_android_inspect` (live device screenshot with inline vision + `meminfo`/`gfxinfo` FPS & jank + debuggable app files), and `godot_android_input` (tap, long press, swipe, keyevent, text, rotation, emulator sensors), plus `android.editor_info` RPC from Godot EditorSettings.
+- **Clean Export & Windows Gradle Daemon Hygiene:** `godot_export_project` and `godot_android_deploy` support `clean_export` to safely strip `GodotLiveMCPRuntime` and editor bridge plugin entries from `project.godot` during export (always restoring in `finally`) and stop lingering Windows `gradlew.bat` daemons.
 
 ### Fixed
-- Preserved owned descendants' `owner` on `node_delete` Undo/Redo (`Ctrl+Z`).
-- Scoped `EditorUndoRedoManager.create_action()` to the edited scene root history.
-- Added Undo/Redo support to `signal.connect` and `signal.disconnect`.
-- Fixed simultaneous `script_path` + `@export` property coercion in `node_update`.
-- Added `RenderingServer.frame_post_draw` await before viewport screenshot capture.
-- Hardened HTTP fallback against cross-origin browser requests (`Origin`/`Host` validation + payload size limits + UTF-8 safe byte header scanning).
-- Replaced blocking `spawnSync` calls in MCP server with async `spawn` and cross-platform Windows/macOS/Linux binary & user-data auto-detection.
+- Eliminated `godot_editor_events("wait_for", "runtime.ready")` race-condition timeouts by matching already-active runtime sessions and recent event buffer entries.
+- Added `get_tree()` helper inside `runtime_bridge.gd` `eval` wrapper alongside `tree` and `current_scene`.
+- Normalized Windows case-insensitive project path keys in `godot_project_profile` (preventing duplicate entries like `C:\...` vs `c:\...`) and added `"set"` alias for `"upsert"`.
+- Added automatic open-project fallback (`project_path` / `project_name`) from the live WebSocket bridge in `godot_read_logs`, `godot_validate_script`, `godot_list_project_files`, and `godot_export_project`.
+- Auto-deduplicated `godot_memory_record` entries matching identical `category` + `title`.
+- Explicitly scoped bundled `rules/AGENTS.md` to Godot 4.x tasks only so it never interferes with non-Godot workspaces.
+
+## [3.0.0] - 2026-11-27
+- Initial v3.0 release with native C++ `WebSocketPeer` JSON-RPC 2.0 server, real-time push event bus, atomic batch UndoRedo, desktop `EditorDebuggerPlugin` runtime playtest bridge, and HiDPI-clamped toolbar UI.

@@ -1,7 +1,7 @@
 {
   "name": "godot-live-mcp",
-  "version": "3.0.0",
-  "description": "Zero-dependency real-time WebSocket MCP server for Godot 4 Editor & live running game playtesting.",
+  "version": "3.1.0",
+  "description": "Zero-dependency real-time WebSocket MCP server for Godot 4 Editor, desktop playtesting & Android ADB device debugging — built exclusively for Antigravity.",
   "type": "module",
   "license": "MIT",
   "author": "kmaksuut",
@@ -19,14 +19,13 @@
   "keywords": [
     "godot",
     "godot4",
+    "antigravity",
     "mcp",
     "model-context-protocol",
     "websocket",
+    "android",
+    "adb",
     "gamedev",
-    "ai",
-    "claude",
-    "cursor",
-    "windsurf",
-    "vscode"
+    "ai"
   ]
 }
