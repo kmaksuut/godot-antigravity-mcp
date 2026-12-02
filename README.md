@@ -48,7 +48,7 @@ Requires **Godot 4.3+** and **Node.js 18+** (no `npm install`, no Python, no com
 3. Enable **Godot Antigravity MCP** in **Project → Project Settings → Plugins**.
 
 ### Option B — Manual / itch.io Custom Import ZIP
-1. Download `godot-antigravity-mcp-v3.2.0.zip` (or clone this repo).
+1. Download `godot-antigravity-mcp-v3.2.1.zip` (or clone this repo).
 2. In Godot: **AssetLib → Import...** and select the ZIP (or extract `addons/godot_antigravity_mcp/` into your project's `addons/` folder).
 3. Enable **Godot Antigravity MCP** in **Project → Project Settings → Plugins**.
 
@@ -57,7 +57,7 @@ Requires **Godot 4.3+** and **Node.js 18+** (no `npm install`, no Python, no com
 2. Click **1-Click Setup Plugin** (writes `~/.gemini/config/plugins/godot-antigravity-mcp/` with `plugin.json`, `mcp_config.json`, Godot-scoped `rules/AGENTS.md`, and `skills/godot-workflow/SKILL.md` — safely skipping duplicates if you already have a Godot MCP plugin configured).
 3. Click **Launch Antigravity** (or restart/reload Antigravity if already open).
 
-> Prefer CLI setup? Run `node scripts/setup-mcp.mjs` from the repository root.
+> Prefer CLI or CI automation? Run `node scripts/setup-mcp.mjs` to install, `node scripts/test-mcp.mjs` to verify, or inspect [`server.json`](server.json) and [`llms.txt`](llms.txt) for machine-readable MCP & AI-agent discovery.
 
 ---
 

@@ -1245,7 +1245,7 @@ func trigger_activity_pulse(kind: String = "rpc") -> void:
 
 
 func update_state(state: Dictionary) -> void:
-	_last_state = state.duplicate(true)
+	_last_state = state
 	_apply_locale()
 
 	var ws_listening := bool(state.get("ws_listening", false))

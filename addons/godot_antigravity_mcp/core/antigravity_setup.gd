@@ -6,7 +6,7 @@ extends RefCounted
 
 const PLUGIN_FOLDER_NAME := "godot-antigravity-mcp"
 const SERVER_KEY := "godot-antigravity-mcp"
-const ADDON_VERSION := "3.2.0"
+const ADDON_VERSION := "3.2.1"
 
 
 static func _get_home_dir() -> String:

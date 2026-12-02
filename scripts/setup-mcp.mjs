@@ -107,7 +107,7 @@ fs.writeFileSync(
   `${JSON.stringify({
     name: "godot-antigravity-mcp",
     displayName: "Godot Antigravity MCP",
-    version: "3.2.0",
+    version: "3.2.1",
     description: "Real-time WebSocket Godot 4 Editor, Runtime Playtest, Project Brain & Android ADB Debugger bridge for Antigravity.",
     author: "kmaksuut",
   }, null, 2)}\n`,

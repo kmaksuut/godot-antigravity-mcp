@@ -1,11 +1,11 @@
 @tool
 extends EditorPlugin
 
-## Godot Antigravity MCP v3.2.0
-## Real-time bidirectional WebSocket JSON-RPC 2.0 + Push Events + Runtime Playtest Bridge
+## Godot Antigravity MCP v3.2.1
+## Real-time bidirectional WebSocket JSON-RPC 2.0 + Push Events + High-Speed Runtime Playtest Bridge
 ## + Direct Android ADB Integration + Directory Hub + GDScript Custom Tool Extension API.
 
-const BRIDGE_VERSION := "3.2.0"
+const BRIDGE_VERSION := "3.2.1"
 const BRAND_NAME := "Godot Antigravity MCP"
 const RUNTIME_AUTOLOAD_NAME := "GodotAntigravityRuntime"
 const LEGACY_RUNTIME_AUTOLOAD_NAME := "GodotLiveMCPRuntime"

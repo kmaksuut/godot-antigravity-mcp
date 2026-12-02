@@ -359,7 +359,10 @@ static func capture_viewport_image(target: String, viewport_index: int) -> Dicti
 
 
 static func finalize_screenshot(img: Image, target: String, payload: Dictionary) -> Dictionary:
+	var return_b64 := bool(payload.get("return_base64", false))
 	var max_width := int(payload.get("max_width", 0))
+	if max_width == 0 and return_b64:
+		max_width = 1280
 	if max_width > 0 and img.get_width() > max_width:
 		var scale := float(max_width) / float(img.get_width())
 		var new_h := maxi(1, int(round(float(img.get_height()) * scale)))
@@ -367,14 +370,20 @@ static func finalize_screenshot(img: Image, target: String, payload: Dictionary)
 
 	var output_path := String(payload.get("output_path", "")).strip_edges()
 	var global_out := ""
+	var png_bytes := PackedByteArray()
+	if not output_path.is_empty() or return_b64:
+		png_bytes = img.save_png_to_buffer()
+
 	if not output_path.is_empty():
 		global_out = ProjectSettings.globalize_path(output_path) if (output_path.begins_with("res://") or output_path.begins_with("user://")) else output_path
 		var parent_dir := global_out.get_base_dir()
 		if not parent_dir.is_empty():
 			DirAccess.make_dir_recursive_absolute(parent_dir)
-		var err := img.save_png(global_out)
-		if err != OK:
-			return {"status": 500, "data": {"ok": false, "error": "Failed to save PNG (err %d)" % err}}
+		var f := FileAccess.open(global_out, FileAccess.WRITE)
+		if f == null:
+			return {"status": 500, "data": {"ok": false, "error": "Failed to save PNG to %s" % global_out}}
+		f.store_buffer(png_bytes)
+		f.close()
 
 	var out: Dictionary = {
 		"ok": true,
@@ -384,8 +393,7 @@ static func finalize_screenshot(img: Image, target: String, payload: Dictionary)
 	}
 	if not global_out.is_empty():
 		out["output_path"] = global_out
-	if bool(payload.get("return_base64", false)):
-		var png_bytes := img.save_png_to_buffer()
+	if return_b64:
 		out["mime_type"] = "image/png"
 		out["base64"] = Marshalls.raw_to_base64(png_bytes)
 	return {"status": 200, "data": out}

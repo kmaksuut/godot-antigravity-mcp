@@ -1,0 +1,62 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-07-09/server.schema.json",
+  "name": "io.github.kmaksuut/godot-antigravity-mcp",
+  "displayName": "Godot Antigravity MCP",
+  "description": "Zero-dependency WebSocket JSON-RPC 2.0 Godot 4 Editor, Live Runtime Playtest, Self-Compacting Project Brain & Direct Android ADB Debugger MCP server for Antigravity.",
+  "version": "3.2.1",
+  "license": "MIT",
+  "repository": {
+    "url": "https://github.com/kmaksuut/godot-antigravity-mcp",
+    "source": "github"
+  },
+  "runtime": {
+    "engine": "node",
+    "version": ">=18.0.0",
+    "dependencies": "none"
+  },
+  "transport": {
+    "type": "stdio",
+    "command": "node",
+    "args": [
+      "addons/godot_antigravity_mcp/server/godot-antigravity-mcp.mjs"
+    ]
+  },
+  "setup": {
+    "cli": "node scripts/setup-mcp.mjs",
+    "test": "node scripts/test-mcp.mjs",
+    "godot_addon_path": "addons/godot_antigravity_mcp"
+  },
+  "capabilities": {
+    "tools": 49,
+    "resources": 5,
+    "prompts": 4,
+    "websocket_bridge": "ws://127.0.0.1:6572",
+    "android_adb": true,
+    "self_compacting_memory": true
+  },
+  "env": {
+    "GODOT_BRIDGE_HOST": {
+      "description": "Loopback host for Godot WebSocket/HTTP bridge",
+      "default": "127.0.0.1",
+      "required": false
+    },
+    "GODOT_BRIDGE_WS_PORT": {
+      "description": "Primary bidirectional WebSocket JSON-RPC 2.0 port",
+      "default": "6572",
+      "required": false
+    },
+    "GODOT_BRIDGE_PORT": {
+      "description": "Optional hardened HTTP fallback port",
+      "default": "6571",
+      "required": false
+    },
+    "GODOT_BRIDGE_TOKEN": {
+      "description": "Optional auth token matching Bridge Settings",
+      "required": false
+    },
+    "GODOT_MEMORY_DIR": {
+      "description": "Optional directory for local Knowledge Base and project profiles",
+      "required": false
+    }
+  }
+}

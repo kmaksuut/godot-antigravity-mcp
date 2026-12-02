@@ -214,6 +214,8 @@ func send_response(client_id: int, req_id: Variant, result: Dictionary, is_error
 			"result": result,
 		}
 	ws.send_text(JSON.stringify(envelope))
+	# Immediately flush outbound frame so unfocused Editor low-processor mode never stalls RPC replies
+	ws.poll()
 
 
 func broadcast_notification(event_name: String, params: Dictionary) -> int:
@@ -234,6 +236,7 @@ func broadcast_notification(event_name: String, params: Dictionary) -> int:
 		var ws: WebSocketPeer = entry["ws"]
 		if ws != null and ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 			if ws.send_text(payload) == OK:
+				ws.poll()
 				sent += 1
 	if sent > 0:
 		_pushed_count += 1

@@ -7,7 +7,7 @@ extends EditorDebuggerPlugin
 signal runtime_event_received(event_name: String, payload: Dictionary)
 signal session_state_changed(active: bool, session_count: int)
 
-const CHANNEL_PREFIX := "godot_live_mcp"
+const CHANNEL_PREFIX := "godot_antigravity_mcp"
 const REQUEST_TIMEOUT_MS := 10000
 
 var _active_sessions: Dictionary = {} # session_id -> EditorDebuggerSession

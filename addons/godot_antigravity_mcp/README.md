@@ -1,4 +1,4 @@
-# Godot Antigravity MCP v3.2.0
+# Godot Antigravity MCP v3.2.1
 
 Real-time bidirectional **WebSocket JSON-RPC 2.0** bridge, **Google Material 3 Control Center**, **Smart Project Brain**, **Live Runtime Playtest Debugger**, and **Direct Android ADB Device/Emulator Testing** for **Godot 4.3+** — built exclusively for **Antigravity** with **zero external dependencies**.
 

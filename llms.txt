@@ -1,0 +1,50 @@
+# Godot Antigravity MCP
+
+> Real-time bidirectional WebSocket JSON-RPC 2.0 bridge, Google Material 3 Control UI, Smart Project Brain, Live Runtime Playtester, and Direct Android ADB Debugger for Godot 4.3–4.7+ — built exclusively for Antigravity with zero external dependencies.
+
+- Repository: https://github.com/kmaksuut/godot-antigravity-mcp
+- License: MIT
+- Runtime Requirements: Godot 4.3+ and Node.js 18+ (zero npm dependencies, no Python, no build step)
+- MCP Manifest: `server.json`
+- CI Workflows: `.github/workflows/ci.yml` and `.github/workflows/release.yml`
+
+## Repository Map
+
+- `addons/godot_antigravity_mcp/plugin.cfg` & `plugin.gd`: Godot 4 `EditorPlugin` hosting native `WebSocketPeer` (`ws://127.0.0.1:6572`), optional hardened HTTP fallback (`http://127.0.0.1:6571`), `EventBus`, and `EditorDebuggerPlugin`.
+- `addons/godot_antigravity_mcp/status_badge.gd`: Google Material 3 Dark toolbar pill + 4-tab Control Center (`Overview`, `Events`, `Folders`, `Settings`) with 1-Click Antigravity Setup, Launch Antigravity CTA, and 8-folder Directory Hub.
+- `addons/godot_antigravity_mcp/core/`: `ws_server.gd`, `http_server.gd`, `debugger_bridge.gd`, `event_bus.gd`, `antigravity_setup.gd`, `settings.gd`, `type_codec.gd`, `i18n.gd`.
+- `addons/godot_antigravity_mcp/handlers/`: `scene_handler.gd`, `node_handler.gd`, `script_handler.gd`, `resource_handler.gd`, `tilemap_handler.gd`, `animation_handler.gd`, `project_handler.gd`, `android_handler.gd`.
+- `addons/godot_antigravity_mcp/runtime/runtime_bridge.gd`: Debug-only `GodotAntigravityRuntime` autoload piggybacking on `EngineDebugger` (`PROCESS_MODE_ALWAYS`, single-encode PNG, zero extra network ports).
+- `addons/godot_antigravity_mcp/server/godot-antigravity-mcp.mjs`: Embedded zero-dependency Node.js 18+ stdio MCP server (**49 tools, 5 resources, 4 prompts**).
+- `addons/godot_antigravity_mcp/server/antigravity_plugin/`: Scoped `AGENTS.md` rules and `SKILL.md` workflow skill installed by 1-Click Setup.
+- `scripts/setup-mcp.mjs`: One-command CLI installer (`node scripts/setup-mcp.mjs`) registering `~/.gemini/config/plugins/godot-antigravity-mcp/`.
+- `scripts/test-mcp.mjs`: Zero-dependency automated stdio & hygiene test suite (`node scripts/test-mcp.mjs`).
+- `scripts/build_release.mjs`: POSIX forward-slash AssetLib & itch.io ZIP packager (`node scripts/build_release.mjs`).
+
+## Fast Automation & Installation
+
+1. Copy `addons/godot_antigravity_mcp/` into `<godot_project>/addons/godot_antigravity_mcp/` and enable `res://addons/godot_antigravity_mcp/plugin.cfg` in `project.godot`.
+2. Register the MCP server with Antigravity:
+   `node scripts/setup-mcp.mjs`
+3. Verify locally or in CI:
+   `node scripts/test-mcp.mjs`
+
+## MCP Capabilities (49 Tools · 5 Resources · 4 Prompts)
+
+- **Core, Brain & CLI (10):** `godot_status`, `godot_project_diagnose`, `godot_create_project`, `godot_install_editor_addon`, `godot_list_project_files`, `godot_launch_editor`, `godot_run_project`, `godot_validate_script`, `godot_read_logs`, `godot_export_project`
+- **Live Editor & Push Events (24):** `godot_editor_events`, `godot_editor_get_scene_tree`, `godot_editor_inspect_node`, `godot_editor_find_nodes`, `godot_editor_inspect_class`, `godot_editor_selection`, `godot_editor_scene_action`, `godot_editor_add_node`, `godot_editor_instantiate_scene`, `godot_editor_update_node`, `godot_editor_delete_node`, `godot_editor_duplicate_node`, `godot_editor_reorder_node`, `godot_editor_batch`, `godot_editor_signals`, `godot_editor_script` (includes static `outline`), `godot_editor_resource`, `godot_editor_tilemap`, `godot_editor_animation`, `godot_editor_project_config`, `godot_editor_play_control`, `godot_editor_screenshot`, `godot_editor_eval`, `godot_editor_custom_tool`
+- **Live Desktop Playtest (5):** `godot_runtime_tree`, `godot_runtime_inspect`, `godot_runtime_mutate`, `godot_runtime_input`, `godot_runtime_performance`
+- **Direct Android ADB Debugger (5):** `godot_android_devices`, `godot_android_deploy` (with `clean_export`), `godot_android_logcat`, `godot_android_inspect`, `godot_android_input`
+- **Self-Compacting Cross-Project Memory (5):** `godot_memory_recall` (compact by default + `compact_storage: true`), `godot_memory_record` (auto-validates, length-caps & fuzzy-deduplicates), `godot_memory_delete`, `godot_project_profile`, `godot_template_manage`
+- **Resources (5):** `godot://editor/state`, `godot://editor/events`, `godot://editor/scene_tree`, `godot://runtime/performance`, `godot://project/snapshot`
+- **Prompts (4):** `inspect-current-scene`, `playtest-and-verify`, `debug-live-errors`, `android-test-and-debug`
+
+## Environment Variables
+
+- `GODOT_BRIDGE_HOST` (default `127.0.0.1`)
+- `GODOT_BRIDGE_WS_PORT` (default `6572`)
+- `GODOT_BRIDGE_PORT` (default `6571`)
+- `GODOT_BRIDGE_TOKEN` (optional 24-byte shared secret)
+- `GODOT_PATH` / `GODOT_GUI_PATH` (optional overrides; auto-detected cross-platform)
+- `GODOT_MEMORY_DIR` (optional override for local knowledge base & project profiles)
+- `ANDROID_HOME` / `ANDROID_SDK_ROOT` (optional overrides; also read from Godot EditorSettings)

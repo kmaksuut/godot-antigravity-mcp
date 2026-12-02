@@ -21,7 +21,7 @@ import readline from "node:readline";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const SERVER_VERSION = "3.2.0";
+const SERVER_VERSION = "3.2.1";
 const SERVER_NAME = process.env.GODOT_MCP_SERVER_NAME || "godot-antigravity-mcp";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -222,11 +222,12 @@ class GodotBridgeClient {
     this.connected = false;
     this.connecting = false;
     this.stopped = false;
-    this.reconnectDelayMs = 600;
+    this.reconnectDelayMs = 350;
     this.reconnectTimer = null;
     this.pingTimer = null;
     this.nextRpcId = 1;
     this.pending = new Map();
+    this.connectWaiters = [];
     this.lastRttMs = 0;
     this.bridgeVersion = null;
     this.liveState = {
@@ -261,9 +262,17 @@ class GodotBridgeClient {
   _scheduleReconnect() {
     if (this.stopped || this.reconnectTimer) return;
     const delay = this.reconnectDelayMs;
-    this.reconnectDelayMs = Math.min(5000, Math.round(this.reconnectDelayMs * 1.5));
+    this.reconnectDelayMs = Math.min(1500, Math.round(this.reconnectDelayMs * 1.4));
     this.reconnectTimer = setTimeout(() => { this.reconnectTimer = null; this._connect(); }, delay);
     if (typeof this.reconnectTimer.unref === "function") this.reconnectTimer.unref();
+  }
+
+  _resolveConnectWaiters(ok) {
+    while (this.connectWaiters.length > 0) {
+      const w = this.connectWaiters.shift();
+      clearTimeout(w.timer);
+      w.resolve(ok);
+    }
   }
 
   _connect() {
@@ -279,9 +288,10 @@ class GodotBridgeClient {
     ws.onopen = () => {
       this.connecting = false;
       this.connected = true;
-      this.reconnectDelayMs = 600;
+      this.reconnectDelayMs = 350;
       this.liveState.connected_ws = true;
       this.liveState.updated_at = new Date().toISOString();
+      this._resolveConnectWaiters(true);
 
       this.rpc("bridge.hello", {
         client: SERVER_NAME,
@@ -448,12 +458,24 @@ class GodotBridgeClient {
     return list.slice(-Math.max(1, Math.min(200, limit)));
   }
 
-  async ensureConnected(waitMs = 450) {
-    if (this.connected) return true;
+  ensureConnected(waitMs = 450) {
+    if (this.connected) return Promise.resolve(true);
+    // Cancel pending backoff sleep when a tool explicitly needs the bridge right now
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     this._connect();
-    const deadline = Date.now() + waitMs;
-    while (!this.connected && Date.now() < deadline) await new Promise((r) => setTimeout(r, 30));
-    return this.connected;
+    return new Promise((resolve) => {
+      if (this.connected) { resolve(true); return; }
+      const waiter = { resolve, timer: null };
+      waiter.timer = setTimeout(() => {
+        const idx = this.connectWaiters.indexOf(waiter);
+        if (idx !== -1) this.connectWaiters.splice(idx, 1);
+        resolve(this.connected);
+      }, waitMs);
+      this.connectWaiters.push(waiter);
+    });
   }
 
   rpc(method, params = {}, timeoutMs = BRIDGE_TIMEOUT_MS) {
@@ -1080,6 +1102,174 @@ function saveKnowledgeBase(data) {
   const { kbJsonPath, kbMdPath } = ensureMemoryDirs();
   writeJsonFile(kbJsonPath, data);
   fs.writeFileSync(kbMdPath, renderKnowledgeBaseMarkdown(data.entries), "utf8");
+}
+
+// ============================================================================
+// Self-Compacting Memory Brain Engine (Anti-Bloat + Fuzzy Deduplication)
+// ============================================================================
+
+const VALID_KB_CATEGORIES = new Set(["mistake", "godot_quirk", "pattern", "preference", "project_insight"]);
+const SEVERITY_RANK = { critical: 4, high: 3, medium: 2, info: 1 };
+const KB_LIMITS = {
+  maxEntries: 60,
+  maxTitle: 120,
+  maxContext: 220,
+  maxSolution: 420,
+  maxCode: 550,
+  maxTags: 6,
+};
+
+function normalizeCategory(cat) {
+  const c = String(cat || "").trim().toLowerCase();
+  if (VALID_KB_CATEGORIES.has(c)) return c;
+  if (c === "bug_fix" || c === "bug" || c === "error" || c === "gotcha") return "mistake";
+  if (c === "solution" || c === "recipe" || c === "workflow") return "pattern";
+  return "pattern";
+}
+
+function trimCap(str, maxLen) {
+  const s = String(str || "").replace(/\r\n/g, "\n").replace(/[ \t]+/g, " ").trim();
+  if (s.length <= maxLen) return s;
+  return `${s.slice(0, Math.max(20, maxLen - 1)).trimEnd()}…`;
+}
+
+const KB_FILLER_WORDS = new Set(["godot", "and", "for", "the", "with", "from", "when", "that", "this", "into", "only", "use", "using", "requires", "fix", "true", "false"]);
+
+function kbTokenSet(text) {
+  return new Set(
+    String(text || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .split(/\s+/)
+      .map((w) => (w.length > 4 && w.endsWith("s") ? w.slice(0, -1) : w))
+      .filter((w) => w.length >= 3 && !KB_FILLER_WORDS.has(w))
+  );
+}
+
+function tokenOverlapMetrics(setA, setB) {
+  if (!setA.size || !setB.size) return { inter: 0, jaccard: 0, overlap: 0 };
+  let inter = 0;
+  for (const w of setA) if (setB.has(w)) inter++;
+  return {
+    inter,
+    jaccard: inter / (setA.size + setB.size - inter),
+    overlap: inter / Math.min(setA.size, setB.size),
+  };
+}
+
+function compactKnowledgeBase(kb, opts = {}) {
+  const maxEntries = Number(opts.maxEntries || KB_LIMITS.maxEntries);
+  const beforeCount = Array.isArray(kb.entries) ? kb.entries.length : 0;
+  let removedCorrupt = 0;
+  let mergedDuplicates = 0;
+  let prunedOverflow = 0;
+
+  // 1. Clean & normalize all entries; drop corrupt "undefined"/empty entries
+  const cleaned = [];
+  for (const raw of kb.entries || []) {
+    if (!raw || typeof raw !== "object") { removedCorrupt++; continue; }
+    const title = trimCap(raw.title, KB_LIMITS.maxTitle);
+    const solution = trimCap(raw.rule_or_solution, KB_LIMITS.maxSolution);
+    if (!title || title.toLowerCase() === "undefined" || !solution || solution.toLowerCase() === "undefined") {
+      removedCorrupt++;
+      continue;
+    }
+    const tags = [...new Set(
+      (Array.isArray(raw.tags) ? raw.tags : [])
+        .map((t) => String(t || "").trim().toLowerCase())
+        .filter((t) => t && t !== "undefined")
+    )].slice(0, KB_LIMITS.maxTags);
+
+    cleaned.push({
+      id: String(raw.id || `entry-${crypto.randomBytes(3).toString("hex")}`),
+      category: normalizeCategory(raw.category),
+      title,
+      context: trimCap(raw.context, KB_LIMITS.maxContext),
+      rule_or_solution: solution,
+      code_example: trimCap(raw.code_example, KB_LIMITS.maxCode),
+      tags,
+      project: trimCap(raw.project, 60),
+      severity: SEVERITY_RANK[raw.severity] ? raw.severity : "info",
+      recall_count: Math.max(0, Number(raw.recall_count || 0)),
+      created_at: raw.created_at || new Date().toISOString(),
+      updated_at: raw.updated_at || new Date().toISOString(),
+    });
+  }
+
+  // 2. Fuzzy deduplication within same category (Jaccard >= 0.50 or Overlap >= 0.65 with >= 4 shared tokens)
+  const merged = [];
+  const tokenCache = [];
+  for (const entry of cleaned) {
+    const eTokens = kbTokenSet(`${entry.title} ${entry.tags.join(" ")}`);
+    let dupIdx = -1;
+    for (let i = 0; i < merged.length; i++) {
+      if (merged[i].category !== entry.category) continue;
+      if (merged[i].title.toLowerCase() === entry.title.toLowerCase()) { dupIdx = i; break; }
+      const m = tokenOverlapMetrics(eTokens, tokenCache[i]);
+      if (m.jaccard >= 0.50 || (m.inter >= 4 && m.overlap >= 0.65)) { dupIdx = i; break; }
+    }
+    if (dupIdx === -1) {
+      merged.push(entry);
+      tokenCache.push(eTokens);
+    } else {
+      mergedDuplicates++;
+      const prev = merged[dupIdx];
+      const keepNewer = String(entry.updated_at) >= String(prev.updated_at);
+      const bestSev = (SEVERITY_RANK[entry.severity] || 1) >= (SEVERITY_RANK[prev.severity] || 1) ? entry.severity : prev.severity;
+      const unionTags = [...new Set([...prev.tags, ...entry.tags])].slice(0, KB_LIMITS.maxTags);
+      merged[dupIdx] = {
+        ...prev,
+        title: (keepNewer && entry.title.length >= prev.title.length * 0.7) ? entry.title : prev.title,
+        context: (entry.context.length > prev.context.length ? entry.context : prev.context),
+        rule_or_solution: (keepNewer ? entry.rule_or_solution : prev.rule_or_solution) || prev.rule_or_solution,
+        code_example: entry.code_example || prev.code_example,
+        tags: unionTags,
+        severity: bestSev,
+        recall_count: (prev.recall_count || 0) + (entry.recall_count || 0),
+        updated_at: keepNewer ? entry.updated_at : prev.updated_at,
+      };
+      tokenCache[dupIdx] = kbTokenSet(`${merged[dupIdx].title} ${merged[dupIdx].tags.join(" ")}`);
+    }
+  }
+
+  // 3. Enforce soft cap (never prune critical/high/preference entries)
+  if (merged.length > maxEntries) {
+    const protectedEntries = merged.filter((e) => e.severity === "critical" || e.severity === "high" || e.category === "preference");
+    const prunable = merged.filter((e) => !(e.severity === "critical" || e.severity === "high" || e.category === "preference"));
+    prunable.sort((a, b) => (b.recall_count - a.recall_count) || String(b.updated_at).localeCompare(String(a.updated_at)));
+    const allowedPrunable = Math.max(0, maxEntries - protectedEntries.length);
+    prunedOverflow = Math.max(0, prunable.length - allowedPrunable);
+    kb.entries = [...protectedEntries, ...prunable.slice(0, allowedPrunable)];
+  } else {
+    kb.entries = merged;
+  }
+
+  // Sort cleanly: critical/high first, then recall_count desc, then updated_at desc
+  kb.entries.sort((a, b) =>
+    ((SEVERITY_RANK[b.severity] || 1) - (SEVERITY_RANK[a.severity] || 1)) ||
+    ((b.recall_count || 0) - (a.recall_count || 0)) ||
+    String(b.updated_at).localeCompare(String(a.updated_at))
+  );
+
+  return {
+    before_entries: beforeCount,
+    after_entries: kb.entries.length,
+    removed_corrupt: removedCorrupt,
+    merged_duplicates: mergedDuplicates,
+    pruned_overflow: prunedOverflow,
+  };
+}
+
+function compactProjectProfile(profile) {
+  const dedup = (arr, cap, maxItemLen = 140) =>
+    [...new Set((Array.isArray(arr) ? arr : []).map((x) => trimCap(x, maxItemLen)).filter(Boolean))].slice(0, cap);
+  return {
+    ...profile,
+    architecture_notes: trimCap(profile.architecture_notes, 650),
+    systems: dedup(profile.systems, 15, 80),
+    key_files: dedup(profile.key_files, 15, 120),
+    lessons: dedup(profile.lessons, 12, 220),
+  };
 }
 
 function loadProjectRegistry() {
@@ -2123,7 +2313,7 @@ const TOOLS = [
   // --- Personal Cross-Project Memory & Templates (5) ---
   {
     name: "godot_memory_recall",
-    description: "Recall local personal lessons learned, mistake-prevention rules, Godot 4.x quirks, and user preferences across projects.",
+    description: "Recall local personal lessons learned, mistake-prevention rules, Godot 4.x quirks, and user preferences. Returns token-compact entries by default (pass compact: false or include_code: true for full text, or compact_storage: true to compact & deduplicate storage).",
     inputSchema: {
       type: "object",
       properties: {
@@ -2132,6 +2322,9 @@ const TOOLS = [
         tags: { type: "array", items: { type: "string" } },
         project: { type: "string" },
         include_critical: { type: "boolean" },
+        include_code: { type: "boolean", description: "Include code_example snippets in returned entries (default: false for compact token usage)." },
+        compact: { type: "boolean", description: "Return compact token-optimized fields (default: true)." },
+        compact_storage: { type: "boolean", description: "Run full brain compaction (drop corrupt entries, fuzzy-merge duplicates, enforce optimal size caps) and save." },
         limit: { type: "number" },
       },
       additionalProperties: false,
@@ -2139,7 +2332,7 @@ const TOOLS = [
   },
   {
     name: "godot_memory_record",
-    description: "Record or update a local cross-project memory entry (auto-deduplicates exact title+category) and regenerate KNOWLEDGE_BASE.md.",
+    description: "Record or update a concise local cross-project memory entry (auto-validates, enforces concise length caps, fuzzy-merges duplicates, and keeps KNOWLEDGE_BASE.md compact).",
     inputSchema: {
       type: "object",
       properties: {
@@ -2932,19 +3125,34 @@ async function executeTool(name, args = {}) {
       return { ok: res.status === 0, serial, action, stdout: res.stdout.trim(), stderr: res.stderr.trim() };
     }
 
-    // --- Personal Cross-Project Memory & Templates ---
+    // --- Personal Cross-Project Memory & Templates (Self-Compacting Brain) ---
     case "godot_memory_recall": {
       const kb = loadKnowledgeBase();
+      let compactionReport = null;
+      if (args.compact_storage) {
+        compactionReport = compactKnowledgeBase(kb);
+        saveKnowledgeBase(kb);
+        // Also compact project_registry.json when compact_storage is requested
+        const reg = loadProjectRegistry();
+        for (const k of Object.keys(reg.projects)) {
+          reg.projects[k] = compactProjectProfile(reg.projects[k]);
+        }
+        saveProjectRegistry(reg);
+      }
+
       const q = String(args.query || "").trim().toLowerCase();
       const cat = args.category || null;
       const proj = args.project ? String(args.project).toLowerCase() : null;
       const tagFilter = Array.isArray(args.tags) ? args.tags.map((t) => String(t).toLowerCase()) : [];
       const includeCritical = args.include_critical !== false;
-      const limit = Math.max(1, Number(args.limit ?? 20));
+      const compactMode = args.compact !== false;
+      const includeCode = Boolean(args.include_code);
+      const limit = Math.max(1, Math.min(40, Number(args.limit ?? 12)));
 
       const matched = [];
       const criticalExtras = [];
       for (const entry of kb.entries) {
+        if (!entry.title || String(entry.title).toLowerCase() === "undefined") continue;
         let matches = true;
         if (cat && entry.category !== cat) matches = false;
         if (proj && String(entry.project || "").toLowerCase() !== proj) matches = false;
@@ -2957,50 +3165,86 @@ async function executeTool(name, args = {}) {
           if (!q.split(/\s+/).filter(Boolean).some((tok) => hay.includes(tok))) matches = false;
         }
         if (matches) matched.push(entry);
-        else if (includeCritical && !cat && (entry.severity === "high" || entry.severity === "critical" || entry.category === "preference")) criticalExtras.push(entry);
+        else if (includeCritical && !cat && (entry.severity === "critical" || entry.severity === "high" || entry.category === "preference")) criticalExtras.push(entry);
       }
       const combined = [...matched.slice(0, limit)];
+      const maxExtras = Math.min(6, limit);
+      let extraAdded = 0;
       for (const ex of criticalExtras) {
-        if (combined.length >= limit + 10) break;
-        if (!combined.some((m) => m.id === ex.id)) combined.push(ex);
+        if (extraAdded >= maxExtras) break;
+        if (!combined.some((m) => m.id === ex.id)) {
+          combined.push(ex);
+          extraAdded++;
+        }
       }
       if (combined.length > 0) {
         const ids = new Set(combined.map((e) => e.id));
         for (const e of kb.entries) if (ids.has(e.id)) e.recall_count = (e.recall_count || 0) + 1;
         saveKnowledgeBase(kb);
       }
-      return { ok: true, total_stored: kb.entries.length, returned: combined.length, knowledge_base_md: getMemoryPaths().kbMdPath, entries: combined };
+      const formatted = combined.map((e) => {
+        if (!compactMode) return e;
+        const out = {
+          id: e.id,
+          category: e.category,
+          severity: e.severity,
+          title: e.title,
+          rule_or_solution: e.rule_or_solution,
+          tags: e.tags || [],
+        };
+        if (e.project) out.project = e.project;
+        if (includeCode && e.code_example) out.code_example = e.code_example;
+        return out;
+      });
+      return {
+        ok: true,
+        compact_mode: compactMode,
+        total_stored: kb.entries.length,
+        returned: formatted.length,
+        compaction: compactionReport,
+        knowledge_base_md: getMemoryPaths().kbMdPath,
+        entries: formatted,
+      };
     }
 
     case "godot_memory_record": {
+      const titleStr = trimCap(args.title, KB_LIMITS.maxTitle);
+      const solutionStr = trimCap(args.rule_or_solution, KB_LIMITS.maxSolution);
+      if (!titleStr || titleStr.toLowerCase() === "undefined") {
+        throw new Error("Invalid memory entry: non-empty 'title' is required.");
+      }
+      if (!solutionStr || solutionStr.toLowerCase() === "undefined") {
+        throw new Error("Invalid memory entry: non-empty 'rule_or_solution' is required.");
+      }
       const kb = loadKnowledgeBase();
       const now = new Date().toISOString();
-      const titleStr = String(args.title || "").trim();
+      const normCat = normalizeCategory(args.category);
       let existingIdx = args.id ? kb.entries.findIndex((e) => e.id === args.id) : -1;
       if (existingIdx === -1) {
-        existingIdx = kb.entries.findIndex((e) => e.category === args.category && String(e.title || "").trim().toLowerCase() === titleStr.toLowerCase());
+        existingIdx = kb.entries.findIndex((e) => normalizeCategory(e.category) === normCat && String(e.title || "").trim().toLowerCase() === titleStr.toLowerCase());
       }
       const id = existingIdx >= 0
         ? kb.entries[existingIdx].id
-        : (args.id || `${args.category}-${titleStr.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32)}-${crypto.randomBytes(2).toString("hex")}`);
+        : (args.id || `${normCat}-${titleStr.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32)}-${crypto.randomBytes(2).toString("hex")}`);
       const entry = {
         id,
-        category: args.category,
+        category: normCat,
         title: titleStr,
-        context: args.context ? String(args.context) : "",
-        rule_or_solution: String(args.rule_or_solution),
-        code_example: args.code_example ? String(args.code_example) : "",
-        tags: Array.isArray(args.tags) ? args.tags.map(String) : [],
-        project: args.project ? String(args.project) : "",
-        severity: args.severity || (args.category === "mistake" ? "high" : "info"),
+        context: trimCap(args.context, KB_LIMITS.maxContext),
+        rule_or_solution: solutionStr,
+        code_example: trimCap(args.code_example, KB_LIMITS.maxCode),
+        tags: [...new Set((Array.isArray(args.tags) ? args.tags : []).map((t) => String(t || "").trim().toLowerCase()).filter(Boolean))].slice(0, KB_LIMITS.maxTags),
+        project: trimCap(args.project, 60),
+        severity: SEVERITY_RANK[args.severity] ? args.severity : (normCat === "mistake" ? "high" : "info"),
         recall_count: existingIdx >= 0 ? kb.entries[existingIdx].recall_count || 0 : 0,
         created_at: existingIdx >= 0 ? kb.entries[existingIdx].created_at : now,
         updated_at: now,
       };
       if (existingIdx >= 0) kb.entries[existingIdx] = entry;
       else kb.entries.push(entry);
+      const compaction = compactKnowledgeBase(kb);
       saveKnowledgeBase(kb);
-      return { ok: true, updated: existingIdx >= 0, entry, knowledge_base_md: getMemoryPaths().kbMdPath };
+      return { ok: true, updated: existingIdx >= 0, total_stored: kb.entries.length, compaction, entry, knowledge_base_md: getMemoryPaths().kbMdPath };
     }
 
     case "godot_memory_delete": {
@@ -3023,7 +3267,7 @@ async function executeTool(name, args = {}) {
       if (action === "upsert" || action === "set") {
         const prev = reg.projects[key] || {};
         const now = new Date().toISOString();
-        const profile = {
+        const profile = compactProjectProfile({
           project_path: path.resolve(String(rawPath)),
           name: args.name || prev.name || path.basename(rawPath),
           genre: args.genre ?? prev.genre ?? "",
@@ -3034,7 +3278,7 @@ async function executeTool(name, args = {}) {
           lessons: Array.isArray(args.lessons) ? args.lessons : prev.lessons || [],
           created_at: prev.created_at || now,
           updated_at: now,
-        };
+        });
         reg.projects[key] = profile;
         saveProjectRegistry(reg);
         return { ok: true, profile };

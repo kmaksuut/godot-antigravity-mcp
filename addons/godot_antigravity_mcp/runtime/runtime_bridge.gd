@@ -1,10 +1,10 @@
 extends Node
 
-## Lightweight debug-only runtime playtest companion for Godot Live MCP.
+## High-speed debug-only runtime playtest companion for Godot Antigravity MCP.
 ## Automatically frees itself in release builds or when the Godot Debugger is inactive.
 ## Zero extra network ports — piggybacks directly on EngineDebugger.
 
-const CHANNEL_PREFIX := "godot_live_mcp"
+const CHANNEL_PREFIX := "godot_antigravity_mcp"
 const TypeCodec = preload("../core/type_codec.gd")
 
 var _registered: bool = false
@@ -14,6 +14,8 @@ func _enter_tree() -> void:
 	if Engine.is_editor_hint() or not OS.is_debug_build() or not EngineDebugger.is_active():
 		queue_free()
 		return
+	# Stay responsive even when the game SceneTree is paused
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	EngineDebugger.register_message_capture(CHANNEL_PREFIX, _on_debugger_message)
 	_registered = true
 
@@ -43,7 +45,11 @@ func _on_debugger_message(message: String, data: Array) -> bool:
 	var cmd := String(data[1])
 	var parsed: Variant = JSON.parse_string(String(data[2]))
 	var params: Dictionary = parsed if parsed is Dictionary else {}
-	_handle_command.call_deferred(req_id, cmd, params)
+	# Execute fast synchronous read/mutate commands immediately (avoids 1-frame call_deferred delay)
+	if cmd in ["performance", "tree", "inspect", "set_property"]:
+		_handle_command(req_id, cmd, params)
+	else:
+		_handle_command.call_deferred(req_id, cmd, params)
 	return true
 
 
@@ -144,7 +150,14 @@ func _cmd_inspect(params: Dictionary) -> Dictionary:
 		if pname.is_empty() or pname.begins_with("_") or (usage & skip_mask) != 0:
 			continue
 		if (usage & PROPERTY_USAGE_SCRIPT_VARIABLE) != 0 or (usage & PROPERTY_USAGE_EDITOR) != 0:
-			props[pname] = TypeCodec.json_safe(node.get(pname))
+			var val: Variant = node.get(pname)
+			# Avoid serializing huge packed arrays/images over debugger IPC
+			if val is PackedByteArray or val is PackedVector2Array or val is PackedVector3Array or val is PackedColorArray:
+				var arr_len := int(val.size())
+				if arr_len > 64:
+					props[pname] = "<%s len=%d>" % [type_string(typeof(val)), arr_len]
+					continue
+			props[pname] = TypeCodec.json_safe(val)
 	return {
 		"ok": true,
 		"name": String(node.name),
@@ -194,7 +207,7 @@ func _cmd_input(req_id: int, params: Dictionary) -> void:
 			var strength := float(params.get("strength", 1.0))
 			Input.action_press(act, strength)
 			if duration_ms > 0:
-				await get_tree().create_timer(float(duration_ms) / 1000.0).timeout
+				await get_tree().create_timer(float(duration_ms) / 1000.0, true).timeout
 				Input.action_release(act)
 			_send_reply(req_id, {"ok": true, "kind": "action", "action_name": act, "duration_ms": duration_ms})
 		"key":
@@ -209,7 +222,7 @@ func _cmd_input(req_id: int, params: Dictionary) -> void:
 			ev_down.pressed = true
 			Input.parse_input_event(ev_down)
 			if duration_ms > 0:
-				await get_tree().create_timer(float(duration_ms) / 1000.0).timeout
+				await get_tree().create_timer(float(duration_ms) / 1000.0, true).timeout
 				var ev_up := InputEventKey.new()
 				ev_up.keycode = kc
 				ev_up.physical_keycode = kc
@@ -226,7 +239,7 @@ func _cmd_input(req_id: int, params: Dictionary) -> void:
 			ev_d.pressed = true
 			Input.parse_input_event(ev_d)
 			if duration_ms > 0:
-				await get_tree().create_timer(float(duration_ms) / 1000.0).timeout
+				await get_tree().create_timer(float(duration_ms) / 1000.0, true).timeout
 			var ev_u := InputEventMouseButton.new()
 			ev_u.position = pos
 			ev_u.global_position = pos
@@ -248,17 +261,28 @@ func _cmd_screenshot(req_id: int, params: Dictionary) -> void:
 	if img == null or img.is_empty():
 		_send_reply(req_id, {"ok": false, "error": "Game screenshot image is empty"})
 		return
+	var return_b64 := bool(params.get("return_base64", false))
 	var max_width := int(params.get("max_width", 0))
+	# Smart 1280px cap for fast IPC + vision base64 when caller omits max_width (pass max_width=-1 for native full-res)
+	if max_width == 0 and return_b64:
+		max_width = 1280
 	if max_width > 0 and img.get_width() > max_width:
 		var s := float(max_width) / float(img.get_width())
 		img.resize(max_width, maxi(1, int(round(float(img.get_height()) * s))), Image.INTERPOLATE_BILINEAR)
 
+	# Encode PNG ONCE and reuse the buffer for both disk write and base64 (cuts CPU time in half)
 	var out_path := String(params.get("output_path", "")).strip_edges()
+	var png_bytes := PackedByteArray()
+	if not out_path.is_empty() or return_b64:
+		png_bytes = img.save_png_to_buffer()
 	if not out_path.is_empty():
 		var dir := out_path.get_base_dir()
 		if not dir.is_empty():
 			DirAccess.make_dir_recursive_absolute(dir)
-		img.save_png(out_path)
+		var f := FileAccess.open(out_path, FileAccess.WRITE)
+		if f != null:
+			f.store_buffer(png_bytes)
+			f.close()
 
 	var out: Dictionary = {
 		"ok": true,
@@ -268,9 +292,9 @@ func _cmd_screenshot(req_id: int, params: Dictionary) -> void:
 	}
 	if not out_path.is_empty():
 		out["output_path"] = out_path
-	if bool(params.get("return_base64", false)):
+	if return_b64:
 		out["mime_type"] = "image/png"
-		out["base64"] = Marshalls.raw_to_base64(img.save_png_to_buffer())
+		out["base64"] = Marshalls.raw_to_base64(png_bytes)
 	_send_reply(req_id, out)
 
 

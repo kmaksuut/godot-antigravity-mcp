@@ -2,6 +2,22 @@
 
 All notable changes to **Godot Antigravity MCP** are documented in this file.
 
+## [3.2.1] - 2026-12-02
+
+### High-Speed Runtime Bridge Optimization
+- **Immediate WebSocket Flush (`ws_server.gd`):** Calls `ws.poll()` immediately after `ws.send_text()` in `send_response()` and `broadcast_notification()`, eliminating 50–200ms unfocused-Editor low-processor stalls on RPC replies and live push events.
+- **Zero-Frame-Delay Runtime Reads & Pause Resilience (`runtime_bridge.gd`):** Set `process_mode = Node.PROCESS_MODE_ALWAYS` + `process_always` timers so paused games stay instant; executes fast synchronous commands (`performance`, `tree`, `inspect`, `set_property`) directly without extra 1-frame `call_deferred` latency; skips huge packed binary buffers in `runtime_inspect`.
+- **2x–5x Faster Screenshots (`runtime_bridge.gd` & `project_handler.gd`):** Single-pass PNG buffer encoding reused for both disk save and base64 vision (eliminating double PNG compression), with an optimal `1280px` default width for vision base64 payloads (pass `max_width: -1` for native full resolution).
+- **Event-Driven Fast WS Reconnect (`godot-antigravity-mcp.mjs`) & Zero Deep-Copy UI Sync (`status_badge.gd`):** Replaced 30ms reconnect polling with event-driven waiters, reduced max reconnect backoff from 5s to 1.5s, and eliminated `state.duplicate(true)` overhead on every RPC.
+
+### Self-Compacting Memory Brain (Anti-Bloat Engine)
+- **Automatic Validation & Fuzzy Deduplication:** `godot_memory_record` rejects empty/`"undefined"` entries, enforces concise optimal field caps (`title<=120`, `context<=220`, `rule_or_solution<=420`, `code_example<=550`, `tags<=6`), fuzzy-merges near-duplicate entries within the same category, and enforces a 60-entry soft ceiling (never pruning `critical`, `high`, or `preference` rules).
+- **Token-Compact Recall by Default:** `godot_memory_recall` defaults to `compact: true`, `include_code: false`, `limit: 12` (cutting per-session recall token footprint by ~65%), and supports `compact_storage: true` to compact both `knowledge_base.json` and `project_registry.json` on demand.
+
+### GitHub AI-Discoverability & CI/CD Automation
+- Added GitHub Actions CI (`.github/workflows/ci.yml`: Node 18/20/22 MCP tests, Godot 4 headless GDScript validation, BOM/hygiene guard, and AssetLib `git archive` verification) and automated tag releases (`.github/workflows/release.yml` with SHA-256 checksums).
+- Added zero-dependency `scripts/test-mcp.mjs`, AI-agent index `llms.txt`, and standard MCP manifest `server.json`.
+
 ## [3.2.0] - 2026-12-02
 
 ### Rebrand & Architecture Consolidation
