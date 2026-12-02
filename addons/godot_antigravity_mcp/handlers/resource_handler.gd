@@ -5,6 +5,20 @@ const TypeCodec = preload("../core/type_codec.gd")
 const SceneHandler = preload("scene_handler.gd")
 
 
+static func _path_to_uid(res_path: String) -> String:
+	if ResourceUID.has_method("path_to_uid"):
+		return String(ResourceUID.call("path_to_uid", res_path))
+	var id := ResourceLoader.get_resource_uid(res_path)
+	return ResourceUID.id_to_text(id) if id != ResourceUID.INVALID_ID else ""
+
+
+static func _uid_to_path(uid_str: String) -> String:
+	if ResourceUID.has_method("uid_to_path"):
+		return String(ResourceUID.call("uid_to_path", uid_str))
+	var id := ResourceUID.text_to_id(uid_str)
+	return ResourceUID.get_id_path(id) if (id != ResourceUID.INVALID_ID and ResourceUID.has_id(id)) else ""
+
+
 static func resource_inspect(payload: Dictionary) -> Dictionary:
 	var res_path := String(payload.get("path", "")).strip_edges()
 	if res_path.is_empty():
@@ -34,7 +48,7 @@ static func resource_inspect(payload: Dictionary) -> Dictionary:
 		"data": {
 			"ok": true,
 			"path": res_path,
-			"uid": ResourceUID.path_to_uid(res_path),
+			"uid": _path_to_uid(res_path),
 			"type": res.get_class(),
 			"dependencies": deps,
 			"properties": props_out,
@@ -121,7 +135,7 @@ static func resource_uid(payload: Dictionary) -> Dictionary:
 			"data": {
 				"ok": true,
 				"path": res_path,
-				"uid": ResourceUID.path_to_uid(res_path),
+				"uid": _path_to_uid(res_path),
 			},
 		}
 	if not uid_str.is_empty():
@@ -130,7 +144,7 @@ static func resource_uid(payload: Dictionary) -> Dictionary:
 			"data": {
 				"ok": true,
 				"uid": uid_str,
-				"path": ResourceUID.uid_to_path(uid_str),
+				"path": _uid_to_path(uid_str),
 			},
 		}
 	return {"status": 400, "data": {"ok": false, "error": "Provide either 'path' or 'uid'"}}

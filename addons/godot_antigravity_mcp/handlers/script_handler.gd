@@ -32,8 +32,9 @@ static func script_list_open() -> Dictionary:
 			open_paths.append(scr.resource_path)
 	var cur := se.get_current_script()
 	var unsaved: Array[String] = []
-	for u in se.get_unsaved_files():
-		unsaved.append(u)
+	if se.has_method("get_unsaved_files"):
+		for u in se.call("get_unsaved_files"):
+			unsaved.append(String(u))
 	return {
 		"status": 200,
 		"data": {
@@ -49,16 +50,21 @@ static func script_save_all() -> Dictionary:
 	var se := EditorInterface.get_script_editor()
 	if se == null:
 		return {"status": 500, "data": {"ok": false, "error": "ScriptEditor unavailable"}}
-	se.save_all_scripts()
-	return {"status": 200, "data": {"ok": true, "saved": "all_scripts"}}
+	if se.has_method("save_all_scripts"):
+		se.call("save_all_scripts")
+		return {"status": 200, "data": {"ok": true, "saved": "all_scripts"}}
+	return {"status": 501, "data": {"ok": false, "error": "ScriptEditor.save_all_scripts() requires Godot 4.5+"}}
 
 
 static func script_reload_open() -> Dictionary:
 	var se := EditorInterface.get_script_editor()
 	if se == null:
 		return {"status": 500, "data": {"ok": false, "error": "ScriptEditor unavailable"}}
-	se.reload_open_files()
-	return {"status": 200, "data": {"ok": true, "reloaded": true}}
+	if se.has_method("reload_open_files"):
+		se.call("reload_open_files")
+		return {"status": 200, "data": {"ok": true, "reloaded": true}}
+	EditorInterface.get_resource_filesystem().scan()
+	return {"status": 200, "data": {"ok": true, "reloaded": true, "fallback": "filesystem_scan"}}
 
 
 static func script_breakpoints(payload: Dictionary, debugger_bridge: RefCounted) -> Dictionary:

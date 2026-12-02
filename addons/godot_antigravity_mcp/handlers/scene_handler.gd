@@ -251,7 +251,9 @@ static func scene_close() -> Dictionary:
 	if root == null:
 		return {"status": 409, "data": {"ok": false, "error": "No scene is currently open"}}
 	var closed_path := root.scene_file_path
-	var err := EditorInterface.close_scene()
+	if not EditorInterface.has_method("close_scene"):
+		return {"status": 501, "data": {"ok": false, "error": "EditorInterface.close_scene() requires Godot 4.5+"}}
+	var err := int(EditorInterface.call("close_scene"))
 	if err != OK:
 		return {"status": 500, "data": {"ok": false, "error": "Failed to close scene (err %d)" % err}}
 	return {"status": 200, "data": {"ok": true, "closed": closed_path}}
