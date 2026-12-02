@@ -95,7 +95,7 @@ func node_add(plugin: EditorPlugin, payload: Dictionary, shared_ur: EditorUndoRe
 	var own_ur := shared_ur == null
 	var ur := plugin.get_undo_redo() if own_ur else shared_ur
 	if own_ur:
-		ur.create_action("Godot Live MCP: Add %s" % node_type, UndoRedo.MERGE_DISABLE, root)
+		ur.create_action("Godot Antigravity MCP: Add %s" % node_type, UndoRedo.MERGE_DISABLE, root)
 	ur.add_do_method(parent, "add_child", node, true)
 	ur.add_do_property(node, "owner", root)
 	ur.add_do_reference(node)
@@ -169,7 +169,7 @@ func node_instantiate(plugin: EditorPlugin, payload: Dictionary, shared_ur: Edit
 	var own_ur := shared_ur == null
 	var ur := plugin.get_undo_redo() if own_ur else shared_ur
 	if own_ur:
-		ur.create_action("Godot Live MCP: Instantiate %s" % scene_path.get_file(), UndoRedo.MERGE_DISABLE, root)
+		ur.create_action("Godot Antigravity MCP: Instantiate %s" % scene_path.get_file(), UndoRedo.MERGE_DISABLE, root)
 	ur.add_do_method(parent, "add_child", node, true)
 	ur.add_do_property(node, "owner", root)
 	ur.add_do_reference(node)
@@ -248,7 +248,7 @@ func node_update(plugin: EditorPlugin, payload: Dictionary, shared_ur: EditorUnd
 	var own_ur := shared_ur == null
 	var ur := plugin.get_undo_redo() if own_ur else shared_ur
 	if own_ur:
-		ur.create_action("Godot Live MCP: Update %s" % node.name, UndoRedo.MERGE_DISABLE, root)
+		ur.create_action("Godot Antigravity MCP: Update %s" % node.name, UndoRedo.MERGE_DISABLE, root)
 
 	var new_name := String(payload.get("new_name", "")).strip_edges()
 	if not new_name.is_empty() and new_name != String(node.name):
@@ -332,7 +332,7 @@ func node_delete(plugin: EditorPlugin, payload: Dictionary, shared_ur: EditorUnd
 	var own_ur := shared_ur == null
 	var ur := plugin.get_undo_redo() if own_ur else shared_ur
 	if own_ur:
-		ur.create_action("Godot Live MCP: Delete %s" % node.name, UndoRedo.MERGE_DISABLE, root)
+		ur.create_action("Godot Antigravity MCP: Delete %s" % node.name, UndoRedo.MERGE_DISABLE, root)
 	ur.add_do_method(parent, "remove_child", node)
 	ur.add_undo_method(self, "_restore_node_with_descendants", parent, node, root, owned_descendants, sibling_idx)
 	ur.add_undo_reference(node)
@@ -375,7 +375,7 @@ func node_duplicate(plugin: EditorPlugin, payload: Dictionary, shared_ur: Editor
 	var own_ur := shared_ur == null
 	var ur := plugin.get_undo_redo() if own_ur else shared_ur
 	if own_ur:
-		ur.create_action("Godot Live MCP: Duplicate %s" % node.name, UndoRedo.MERGE_DISABLE, root)
+		ur.create_action("Godot Antigravity MCP: Duplicate %s" % node.name, UndoRedo.MERGE_DISABLE, root)
 	ur.add_do_method(self, "_restore_node_with_descendants", target_parent, dup, root, dup_descendants, -1)
 	ur.add_do_reference(dup)
 	ur.add_undo_method(target_parent, "remove_child", dup)
@@ -418,7 +418,7 @@ func node_reorder(plugin: EditorPlugin, payload: Dictionary, shared_ur: EditorUn
 	var own_ur := shared_ur == null
 	var ur := plugin.get_undo_redo() if own_ur else shared_ur
 	if own_ur:
-		ur.create_action("Godot Live MCP: Reorder %s" % node.name, UndoRedo.MERGE_DISABLE, root)
+		ur.create_action("Godot Antigravity MCP: Reorder %s" % node.name, UndoRedo.MERGE_DISABLE, root)
 	ur.add_do_method(parent, "move_child", node, new_index)
 	ur.add_undo_method(parent, "move_child", node, old_index)
 	if own_ur:
@@ -561,7 +561,7 @@ func signal_connect(plugin: EditorPlugin, payload: Dictionary, shared_ur: Editor
 	var own_ur := shared_ur == null
 	var ur := plugin.get_undo_redo() if own_ur else shared_ur
 	if own_ur:
-		ur.create_action("Godot Live MCP: Connect %s" % signal_name, UndoRedo.MERGE_DISABLE, root)
+		ur.create_action("Godot Antigravity MCP: Connect %s" % signal_name, UndoRedo.MERGE_DISABLE, root)
 	ur.add_do_method(self, "_connect_signal_helper", source, signal_name, target, method_name)
 	ur.add_undo_method(self, "_disconnect_signal_helper", source, signal_name, target, method_name)
 	if own_ur:
@@ -601,7 +601,7 @@ func signal_disconnect(plugin: EditorPlugin, payload: Dictionary, shared_ur: Edi
 	var own_ur := shared_ur == null
 	var ur := plugin.get_undo_redo() if own_ur else shared_ur
 	if own_ur:
-		ur.create_action("Godot Live MCP: Disconnect %s" % signal_name, UndoRedo.MERGE_DISABLE, root)
+		ur.create_action("Godot Antigravity MCP: Disconnect %s" % signal_name, UndoRedo.MERGE_DISABLE, root)
 	ur.add_do_method(self, "_disconnect_signal_helper", source, signal_name, target, method_name)
 	ur.add_undo_method(self, "_connect_signal_helper", source, signal_name, target, method_name)
 	if own_ur:
@@ -619,7 +619,7 @@ func batch_execute(plugin: EditorPlugin, payload: Dictionary) -> Dictionary:
 	if not (ops_raw is Array) or (ops_raw as Array).is_empty():
 		return {"status": 400, "data": {"ok": false, "error": "Missing non-empty 'operations' array"}}
 
-	var label := String(payload.get("label", "Godot Live MCP: Batch (%d ops)" % (ops_raw as Array).size()))
+	var label := String(payload.get("label", "Godot Antigravity MCP: Batch (%d ops)" % (ops_raw as Array).size()))
 	var ur := plugin.get_undo_redo()
 	ur.create_action(label, UndoRedo.MERGE_DISABLE, root)
 

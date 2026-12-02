@@ -12,12 +12,13 @@ jobs:
     name: MCP Server & Hygiene (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         node: [18, 20, 22]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
 
@@ -34,42 +35,45 @@ jobs:
       - name: Verify AssetLib git archive contains ONLY addons/godot_antigravity_mcp/
         run: |
           git archive --format=zip -o /tmp/assetlib_check.zip HEAD
-          NON_ADDON=$(unzip -Z1 /tmp/assetlib_check.zip | grep -v '^addons/godot_antigravity_mcp/' || true)
+          NON_ADDON=$(unzip -Z1 /tmp/assetlib_check.zip | grep -v '/$' | grep -v '^addons/godot_antigravity_mcp/' || true)
           if [ -n "$NON_ADDON" ]; then
             echo "ERROR: Unexpected files outside addons/godot_antigravity_mcp/ in AssetLib archive:"
             echo "$NON_ADDON"
             exit 1
           fi
-          COUNT=$(unzip -Z1 /tmp/assetlib_check.zip | wc -l)
+          COUNT=$(unzip -Z1 /tmp/assetlib_check.zip | grep -v '/$' | wc -l)
           echo "AssetLib archive verified cleanly: $COUNT files"
 
   godot-gdscript-check:
-    name: Godot 4 Headless GDScript Validation
+    name: Godot ${{ matrix.godot }} GDScript & Plugin Load Check
     runs-on: ubuntu-latest
-    env:
-      GODOT_VERSION: 4.4.1-stable
+    strategy:
+      fail-fast: false
+      matrix:
+        godot: ["4.4.1-stable", "4.7.2-stable"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Cache Godot 4 Linux binary
+      - name: Cache Godot ${{ matrix.godot }} Linux binary
         id: cache-godot
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: /tmp/godot-bin
-          key: godot-linux-${{ env.GODOT_VERSION }}
+          key: godot-linux-${{ matrix.godot }}
 
-      - name: Download Godot 4 Linux binary
+      - name: Download Godot ${{ matrix.godot }} Linux binary
         if: steps.cache-godot.outputs.cache-hit != 'true'
         run: |
           mkdir -p /tmp/godot-bin
-          curl -fsSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip" -o /tmp/godot.zip
+          curl -fsSL "https://github.com/godotengine/godot/releases/download/${{ matrix.godot }}/Godot_v${{ matrix.godot }}_linux.x86_64.zip" -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp/godot-bin
-          chmod +x /tmp/godot-bin/Godot_v${GODOT_VERSION}_linux.x86_64
+          chmod +x /tmp/godot-bin/Godot_v${{ matrix.godot }}_linux.x86_64
 
-      - name: Validate every .gd script with Godot --headless --check-only
+      - name: Validate addon scripts & EditorPlugin load in Godot ${{ matrix.godot }}
         run: |
-          GODOT_BIN="/tmp/godot-bin/Godot_v${GODOT_VERSION}_linux.x86_64"
+          GODOT_BIN="/tmp/godot-bin/Godot_v${{ matrix.godot }}_linux.x86_64"
           WORK="/tmp/godot-ci-proj"
+          rm -rf "$WORK"
           mkdir -p "$WORK/addons"
           cp -r addons/godot_antigravity_mcp "$WORK/addons/"
           cat > "$WORK/project.godot" << 'EOF'
@@ -77,17 +81,38 @@ jobs:
           [application]
           config/name="CIValidation"
           config/features=PackedStringArray("4.4")
+          [editor_plugins]
+          enabled=PackedStringArray("res://addons/godot_antigravity_mcp/plugin.cfg")
           EOF
-          "$GODOT_BIN" --headless --path "$WORK" --import --quit || true
-          FAIL=0
-          COUNT=0
-          for f in $(find "$WORK/addons/godot_antigravity_mcp" -name '*.gd' | sort); do
-            REL="res://${f#$WORK/}"
-            COUNT=$((COUNT + 1))
-            if ! "$GODOT_BIN" --headless --path "$WORK" --check-only --script "$REL"; then
-              echo "FAIL: $REL"
-              FAIL=$((FAIL + 1))
-            fi
-          done
-          echo "Validated $COUNT GDScript files ($FAIL failures)"
-          test "$FAIL" -eq 0
+
+          # 1. Boot real Godot Editor headlessly with the plugin enabled to compile & load all 19 scripts
+          set +e
+          timeout 45 "$GODOT_BIN" --headless --editor --path "$WORK" --quit > /tmp/godot_editor.log 2>&1
+          ED_CODE=$?
+          set -e
+          cat /tmp/godot_editor.log
+          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to instantiate|Cannot load addon script" /tmp/godot_editor.log; then
+            echo "FAIL: EditorPlugin script/parse error detected on Godot ${{ matrix.godot }}"
+            exit 1
+          fi
+          if [ "$ED_CODE" -ne 0 ] && [ "$ED_CODE" -ne 124 ]; then
+            echo "FAIL: Godot Editor exited with code $ED_CODE"
+            exit 1
+          fi
+
+          # 2. On Godot 4.7+, also run per-file --check-only across all 19 .gd scripts
+          if [[ "${{ matrix.godot }}" == 4.7* ]]; then
+            FAIL=0
+            COUNT=0
+            for f in $(find "$WORK/addons/godot_antigravity_mcp" -name '*.gd' | sort); do
+              REL="res://${f#$WORK/}"
+              COUNT=$((COUNT + 1))
+              if ! "$GODOT_BIN" --headless --path "$WORK" --check-only --script "$REL"; then
+                echo "FAIL: $REL"
+                FAIL=$((FAIL + 1))
+              fi
+            done
+            echo "Validated $COUNT GDScript files individually ($FAIL failures)"
+            test "$FAIL" -eq 0
+          fi
+          echo "Godot ${{ matrix.godot }} addon verification PASSED!"

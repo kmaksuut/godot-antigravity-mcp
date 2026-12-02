@@ -70,7 +70,7 @@ static func handle_tilemap(plugin: EditorPlugin, payload: Dictionary) -> Diction
 					var alt := int(d.get("alt", 0))
 					layer.set_cell(pos, sid, atlas, alt)
 			var after_data := layer.tile_map_data.duplicate()
-			_record_tilemap_undo(plugin, root, layer, "Godot Live MCP: Paint TileMapLayer", before_data, after_data)
+			_record_tilemap_undo(plugin, root, layer, "Godot Antigravity MCP: Paint TileMapLayer", before_data, after_data)
 			return {"status": 200, "data": {"ok": true, "painted": (cells_raw as Array).size()}}
 		"fill_rect":
 			var x0 := int(payload.get("x", 0))
@@ -85,7 +85,7 @@ static func handle_tilemap(plugin: EditorPlugin, payload: Dictionary) -> Diction
 				for x in range(x0, x0 + w):
 					layer.set_cell(Vector2i(x, y), sid, atlas, alt)
 			var after_data := layer.tile_map_data.duplicate()
-			_record_tilemap_undo(plugin, root, layer, "Godot Live MCP: Fill TileMapLayer Rect", before_data, after_data)
+			_record_tilemap_undo(plugin, root, layer, "Godot Antigravity MCP: Fill TileMapLayer Rect", before_data, after_data)
 			return {"status": 200, "data": {"ok": true, "painted": w * h}}
 		"erase_cells":
 			var cells_raw: Variant = payload.get("cells", [])
@@ -96,13 +96,13 @@ static func handle_tilemap(plugin: EditorPlugin, payload: Dictionary) -> Diction
 				if c is Dictionary:
 					layer.erase_cell(Vector2i(int((c as Dictionary).get("x", 0)), int((c as Dictionary).get("y", 0))))
 			var after_data := layer.tile_map_data.duplicate()
-			_record_tilemap_undo(plugin, root, layer, "Godot Live MCP: Erase TileMapLayer Cells", before_data, after_data)
+			_record_tilemap_undo(plugin, root, layer, "Godot Antigravity MCP: Erase TileMapLayer Cells", before_data, after_data)
 			return {"status": 200, "data": {"ok": true, "erased": (cells_raw as Array).size()}}
 		"clear":
 			var before_data := layer.tile_map_data.duplicate()
 			layer.clear()
 			var after_data := layer.tile_map_data.duplicate()
-			_record_tilemap_undo(plugin, root, layer, "Godot Live MCP: Clear TileMapLayer", before_data, after_data)
+			_record_tilemap_undo(plugin, root, layer, "Godot Antigravity MCP: Clear TileMapLayer", before_data, after_data)
 			return {"status": 200, "data": {"ok": true, "cleared": true}}
 		"terrain_connect":
 			var cells_raw: Variant = payload.get("cells", [])
@@ -117,7 +117,7 @@ static func handle_tilemap(plugin: EditorPlugin, payload: Dictionary) -> Diction
 			var before_data := layer.tile_map_data.duplicate()
 			layer.set_cells_terrain_connect(coords, terrain_set, terrain, ignore_empty)
 			var after_data := layer.tile_map_data.duplicate()
-			_record_tilemap_undo(plugin, root, layer, "Godot Live MCP: Terrain Connect", before_data, after_data)
+			_record_tilemap_undo(plugin, root, layer, "Godot Antigravity MCP: Terrain Connect", before_data, after_data)
 			return {"status": 200, "data": {"ok": true, "connected": coords.size()}}
 
 	return {"status": 400, "data": {"ok": false, "error": "Unknown tilemap action: %s" % action}}
@@ -184,7 +184,7 @@ static func handle_gridmap(plugin: EditorPlugin, payload: Dictionary) -> Diction
 			if not (cells_raw is Array) or (cells_raw as Array).is_empty():
 				return {"status": 400, "data": {"ok": false, "error": "Missing non-empty 'cells' array"}}
 			var ur := plugin.get_undo_redo()
-			ur.create_action("Godot Live MCP: Edit GridMap", UndoRedo.MERGE_DISABLE, root)
+			ur.create_action("Godot Antigravity MCP: Edit GridMap", UndoRedo.MERGE_DISABLE, root)
 			for c in (cells_raw as Array):
 				if c is Dictionary:
 					var d := c as Dictionary
@@ -200,7 +200,7 @@ static func handle_gridmap(plugin: EditorPlugin, payload: Dictionary) -> Diction
 			return {"status": 200, "data": {"ok": true, "updated": (cells_raw as Array).size()}}
 		"clear":
 			var ur := plugin.get_undo_redo()
-			ur.create_action("Godot Live MCP: Clear GridMap", UndoRedo.MERGE_DISABLE, root)
+			ur.create_action("Godot Antigravity MCP: Clear GridMap", UndoRedo.MERGE_DISABLE, root)
 			for c in gm.get_used_cells():
 				ur.add_undo_method(gm, "set_cell_item", c, gm.get_cell_item(c), gm.get_cell_item_orientation(c))
 			ur.add_do_method(gm, "clear")

@@ -12,7 +12,7 @@ signal auth_rejected(reason: String)
 
 const WS_BUFFER_BYTES := 16 * 1024 * 1024
 const WS_MAX_PACKETS := 256
-const WS_HEARTBEAT_MS := 10000
+const WS_HEARTBEAT_SEC := 10.0
 const HANDSHAKE_TIMEOUT_MS := 5000
 
 var _tcp: TCPServer = TCPServer.new()
@@ -120,7 +120,8 @@ func poll() -> void:
 		ws.inbound_buffer_size = WS_BUFFER_BYTES
 		ws.outbound_buffer_size = WS_BUFFER_BYTES
 		ws.max_queued_packets = WS_MAX_PACKETS
-		ws.heartbeat_interval = WS_HEARTBEAT_MS
+		if "heartbeat_interval" in ws:
+			ws.set("heartbeat_interval", WS_HEARTBEAT_SEC)
 		var acc_err := ws.accept_stream(tcp_peer)
 		if acc_err != OK:
 			tcp_peer.disconnect_from_host()
